@@ -1,4 +1,5 @@
-﻿using Microsoft.Win32;
+﻿using Caupo.Licensing.Models;
+using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -238,6 +239,19 @@ public sealed class LicenseDeviceIdentity : IDisposable
     public string SignActivation(string licenseKey, long timestamp, string nonce)
     {
         string message = $"caupo-activate\n{licenseKey.Trim().ToUpperInvariant()}\n{FingerprintSha256}\n{PublicKey}\n{timestamp}\n{nonce}";
+        return Sign(message);
+    }
+
+    public string SignTrial(PaddleCustomer customer, string deviceName, long timestamp, string nonce)
+    {
+        ArgumentNullException.ThrowIfNull(customer);
+
+        if (string.IsNullOrWhiteSpace(nonce) || nonce.Length != 32 || !IsLowerHex(nonce))
+            throw new ArgumentException("Neispravan identifikator zahtjeva.", nameof(nonce));
+
+        string message = FormattableString.Invariant(
+            $"caupo-trial-start-v1\n{FingerprintSha256}\n{PublicKey}\n{deviceName}\n{timestamp}\n{nonce}\n{customer.CompanyName}\n{customer.ContactName}\n{customer.Email}\n{customer.Phone}\n{customer.Address}\n{customer.City}\n{customer.PostalCode}\n{customer.CountryCode}\n{customer.TaxNumber}");
+
         return Sign(message);
     }
 

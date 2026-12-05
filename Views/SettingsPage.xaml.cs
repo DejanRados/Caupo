@@ -1,5 +1,4 @@
-﻿
-using Caupo.Helpers;
+﻿using Caupo.Helpers;
 using Caupo.Licensing;
 using Caupo.Licensing.Models;
 using Caupo.Services;
@@ -11,6 +10,7 @@ using System.Globalization;
 using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -19,9 +19,6 @@ using LicenseManager = Caupo.Licensing.LicenseManager;
 
 namespace Caupo.Views
 {
-    /// <summary>
-    /// Interaction logic for SettingsPage.xaml
-    /// </summary>
     public partial class SettingsPage : UserControl
     {
         private bool _initializingCashRegisterType;
@@ -37,9 +34,7 @@ namespace Caupo.Views
             Unloaded += SettingsPage_Unloaded;
         }
 
-        // =====================================================
-        // Tastatura za kuhinjski ekran
-        // =====================================================
+        #region Kitchen keyboard
 
         private void UpdateKitchenKeyboardStatus()
         {
@@ -78,10 +73,7 @@ namespace Caupo.Views
             catch (Exception ex)
             {
                 EndKitchenKeyboardSelection();
-
-                MessageBox.Show(
-                    "Nije moguće pokrenuti odabir tastature.\n\n" + ex.Message,
-                    "Kuhinjska tastatura", MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowSettingsMessage("Kuhinjska tastatura", "Nije moguće pokrenuti odabir tastature.\n\n" + ex.Message);
             }
         }
 
@@ -115,7 +107,6 @@ namespace Caupo.Views
             Properties.Settings.Default.KitchenKeyboardId = string.Empty;
             Properties.Settings.Default.Save();
             KitchenKeyboardService.Active?.SetKeyboardIdentifier(string.Empty);
-
             UpdateKitchenKeyboardStatus();
         }
 
@@ -141,11 +132,12 @@ namespace Caupo.Views
         private void SettingsPage_Unloaded(object sender, RoutedEventArgs e)
         {
             EndKitchenKeyboardSelection();
+            DisposeLicensing();
         }
 
-        // =====================================================
-        // TIP KASE
-        // =====================================================
+        #endregion
+
+        #region Cash register configuration
 
         private void InitializeCashRegisterType()
         {
@@ -177,11 +169,9 @@ namespace Caupo.Views
             if (_initializingCashRegisterType) return;
             if (cmbCashRegisterType.SelectedItem is not ComboBoxItem selectedItem) return;
 
-            string selectedType = selectedItem.Tag?.ToString()
-                ?? CashRegisterConfigurationService.MainCashRegister;
+            string selectedType = selectedItem.Tag?.ToString() ?? CashRegisterConfigurationService.MainCashRegister;
 
-            if (string.Equals(selectedType, CashRegisterConfigurationService.MainCashRegister,
-                StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(selectedType, CashRegisterConfigurationService.MainCashRegister, StringComparison.OrdinalIgnoreCase))
             {
                 bool wasSecondary = CashRegisterConfigurationService.IsSecondaryCashRegister;
 
@@ -195,25 +185,18 @@ namespace Caupo.Views
                 return;
             }
 
-            // Dodatnu kasu spremamo tek nakon uspješnog povezivanja.
             DbPathButton.Visibility = Visibility.Visible;
             txtCashRegisterStatus.Text = "Dodatna kasa nije još povezana. Kliknite „Pronađi“.";
             Debug.WriteLine("[SETTINGS] Izabrana dodatna kasa - čekam povezivanje.");
         }
 
-        // =====================================================
-        // ZATVARANJE SETTINGS STRANICE
-        // =====================================================
-
         private void CloseButton_Click(object sender, RoutedEventArgs e)
         {
+            if (_trialActivationRunning) return;
+
             var page = new HomePage { DataContext = new HomeViewModel() };
             PageNavigator.NavigateWithFade(page);
         }
-
-        // =====================================================
-        // PRONAĐI I POVEŽI GLAVNU KASU
-        // =====================================================
 
         private async void DbPathButton_Click(object sender, RoutedEventArgs e)
         {
@@ -223,18 +206,14 @@ namespace Caupo.Views
                 txtCashRegisterStatus.Text = "Tražim glavnu kasu na mreži...";
                 Debug.WriteLine("[SETTINGS] Tražim glavnu kasu...");
 
-                MainCashRegisterInfo? main = await CashRegisterConfigurationService
-                    .FindAndConfigureSecondaryCashRegisterAsync(3000);
+                MainCashRegisterInfo? main = await CashRegisterConfigurationService.FindAndConfigureSecondaryCashRegisterAsync(3000);
 
                 if (main == null)
                 {
                     txtCashRegisterStatus.Text = "Glavna kasa nije pronađena na mreži.";
 
-                    MessageBox.Show(
-                        "Glavna kasa nije pronađena na mreži.\n\n"
-                        + "Provjerite da li je glavna kasa uključena "
-                        + "i da li su oba računara spojena na istu mrežu.",
-                        "Caupo", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    ShowSettingsMessage("Caupo", "Glavna kasa nije pronađena na mreži.\n\n"
+                        + "Provjerite da li je glavna kasa uključena i da li su oba računara spojena na istu mrežu.");
                     return;
                 }
 
@@ -246,11 +225,8 @@ namespace Caupo.Views
                 Debug.WriteLine($"[SETTINGS] IP: {main.IpAddress}");
                 Debug.WriteLine($"[SETTINGS] DbPath: {main.DatabasePath}");
 
-                MessageBox.Show(
-                    "Dodatna kasa je uspješno povezana.\n\n"
-                    + $"Glavna kasa: {main.MachineName}\n"
-                    + $"Baza: {main.DatabasePath}",
-                    "Caupo", MessageBoxButton.OK, MessageBoxImage.Information);
+                ShowSettingsMessage("Caupo", "Dodatna kasa je uspješno povezana.\n\n"
+                    + $"Glavna kasa: {main.MachineName}\nBaza: {main.DatabasePath}");
 
                 AskForRestart("Dodatna kasa je uspješno podešena.");
             }
@@ -258,17 +234,13 @@ namespace Caupo.Views
             {
                 Debug.WriteLine($"[SETTINGS] Greška pri povezivanju: {ex}");
                 txtCashRegisterStatus.Text = "Glavna kasa nije pronađena ili nije dostupna.";
-                MessageBox.Show(ex.Message, "Caupo", MessageBoxButton.OK, MessageBoxImage.Warning);
+                ShowSettingsMessage("Caupo", ex.Message);
             }
             finally
             {
                 DbPathButton.IsEnabled = true;
             }
         }
-
-        // =====================================================
-        // STATUS KASE
-        // =====================================================
 
         private void UpdateCashRegisterStatus()
         {
@@ -304,24 +276,21 @@ namespace Caupo.Views
             return slashIndex <= 0 ? string.Empty : trimmed.Substring(0, slashIndex);
         }
 
-        // =====================================================
-        // RESTART NAKON PROMJENE TIPA KASE
-        // =====================================================
-
         private void AskForRestart(string message)
         {
-            MessageBoxResult result = MessageBox.Show(
-                message + "\n\n"
-                + "Caupo je potrebno ponovo pokrenuti "
-                + "da bi promjena potpuno stupila na snagu.\n\n"
-                + "Ponovo pokrenuti sada?",
-                "Caupo", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            var popup = new YesNoPopup
+            {
+                Owner = Window.GetWindow(this),
+                PopupTitle = "Caupo",
+                PopupMessage = message + "\n\nCaupo je potrebno ponovo pokrenuti da bi promjena potpuno stupila na snagu.\n\nPonovo pokrenuti sada?",
+                ConfirmText = "Da",
+                CancelText = "Ne"
+            };
 
-            if (result != MessageBoxResult.Yes) return;
-            RestartCaupo();
+            if (popup.ShowDialog() == true) RestartCaupo();
         }
 
-        private static void RestartCaupo()
+        private void RestartCaupo()
         {
             try
             {
@@ -343,29 +312,21 @@ namespace Caupo.Views
             catch (Exception ex)
             {
                 Debug.WriteLine($"[SETTINGS] Restart greška: {ex}");
-
-                MessageBox.Show(
-                    "Caupo nije moguće automatski ponovo pokrenuti.\n\n" + ex.Message,
-                    "Caupo", MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowSettingsMessage("Caupo", "Caupo nije moguće automatski ponovo pokrenuti.\n\n" + ex.Message);
             }
         }
-
-        // =====================================================
-        // DBPATH -> VIEWMODEL/BINDING
-        // =====================================================
 
         private void UpdateDbPathInViewModel(string databasePath)
         {
             if (DataContext is SettingsViewModel vm) vm.DbPath = databasePath;
 
-            // Ako DbPath nema OnPropertyChanged(), osvježi binding.
             BindingExpression? binding = txtDBPath.GetBindingExpression(TextBox.TextProperty);
             binding?.UpdateTarget();
         }
 
-        // =====================================================
-        // LICENCIRANJE
-        // =====================================================
+        #endregion
+
+        #region Licensing
 
         private LicenseManager? _licensingManager;
         private CustomerLicense? _localCustomerLicense;
@@ -376,7 +337,10 @@ namespace Caupo.Views
         private bool _licensingBusy;
         private bool _licensingPaymentCompleted;
         private bool _licensingCheckoutInitializing;
-        private System.Threading.CancellationTokenSource? _licensingPollCts;
+        private bool _isTrialLicense;
+        private bool _trialActivationRunning;
+        private LicenseStorage.PendingTrialPurchase? _pendingTrialPurchase;
+        private CancellationTokenSource? _licensingPollCts;
 
         private async void LicenciranjeTab_Selected(object sender, RoutedEventArgs e)
         {
@@ -404,11 +368,13 @@ namespace Caupo.Views
             try
             {
                 LicenseState local = manager.EvaluateLocal();
+                _isTrialLicense = local.IsTrial;
+                _pendingTrialPurchase = null;
 
                 LicencaStatusText.Text = local.Status.ToString();
-                LicencaIsticeText.Text = FormatLicenseDate(local.PaidUntil);
-                LicencaPlanText.Text = "—";
-                LicencaPretplataText.Text = "—";
+                LicencaIsticeText.Text = FormatLicenseDate(local.IsTrial ? local.GraceUntil : local.PaidUntil);
+                LicencaPlanText.Text = local.IsTrial ? "Probna verzija" : "—";
+                LicencaPretplataText.Text = local.IsTrial ? "Bez pretplate" : "—";
                 LicencaPocetakText.Text = "—";
                 LicencaPreostaloText.Text = "—";
                 LicencaUredjajText.Text = "—";
@@ -419,7 +385,12 @@ namespace Caupo.Views
                 _localSubscriptionLicenseCount = 0;
                 OtkaziAutomatskuObnovuButton.IsEnabled = false;
                 _licensingCustomer = null;
+
+                int? selectedPlan = (DodatneLicencePlanCombo.SelectedItem as PaddlePlan)?.Id;
                 DodatneLicencePlanCombo.ItemsSource = null;
+
+                if (local.IsTrial)
+                    UpdateTrialDisplay(local);
 
                 if (!local.CanOperate || string.IsNullOrWhiteSpace(local.LicenseId))
                 {
@@ -432,15 +403,28 @@ namespace Caupo.Views
 
                 UpdateCustomerLicenses(local, response);
 
+                if (local.IsTrial)
+                    _pendingTrialPurchase = manager.GetPendingTrialPurchase();
+
                 PaddleCatalogResponse catalog = await manager.GetCatalogAsync();
                 if (!IsLoaded || !ReferenceEquals(manager, _licensingManager)) return;
 
-                int? selectedPlan = (DodatneLicencePlanCombo.SelectedItem as PaddlePlan)?.Id;
                 DodatneLicencePlanCombo.ItemsSource = catalog.Plans;
-                DodatneLicencePlanCombo.SelectedItem = catalog.Plans.FirstOrDefault(x => x.Id == selectedPlan)
-                    ?? catalog.Plans.FirstOrDefault();
 
-                LicenciranjePorukaText.Text = "Podaci licenci su osvježeni.";
+                if (_pendingTrialPurchase != null)
+                {
+                    DodatneLicencePlanCombo.SelectedItem = catalog.Plans.FirstOrDefault(x => x.Id == _pendingTrialPurchase.PlanId);
+                    DodatneLicenceKolicinaText.Text = _pendingTrialPurchase.Quantity.ToString(CultureInfo.InvariantCulture);
+                    DodatneLicenceObnovaCombo.SelectedIndex = _pendingTrialPurchase.Renewal == "subscription" ? 0 : 1;
+                    LicenciranjePorukaText.Text = "Pronađena je prethodno započeta kupovina. Možete nastaviti kupovinu.";
+                }
+                else
+                {
+                    DodatneLicencePlanCombo.SelectedItem = catalog.Plans.FirstOrDefault(x => x.Id == selectedPlan)
+                        ?? catalog.Plans.FirstOrDefault();
+
+                    LicenciranjePorukaText.Text = local.IsTrial ? local.Message : "Podaci licenci su osvježeni.";
+                }
             }
             catch (Exception ex)
             {
@@ -450,6 +434,41 @@ namespace Caupo.Views
             finally
             {
                 SetLicensingBusy(false);
+            }
+        }
+
+        private void UpdateTrialDisplay(LicenseState local)
+        {
+            LicencaPlanText.Text = "Probna verzija";
+            LicencaPretplataText.Text = "Bez pretplate";
+            LicencaIsticeText.Text = FormatLicenseDate(local.GraceUntil);
+            LicencaUredjajText.Text = Environment.MachineName;
+
+            LicencaPocetakText.Text = FormatLicenseDate(local.PaidUntil?.AddDays(-7));
+
+            LicencaStatusText.Text = local.Status switch
+            {
+                LicenseOperationalStatus.Active => "Probna verzija aktivna",
+                LicenseOperationalStatus.GracePeriod => "Probni period uskoro ističe",
+                LicenseOperationalStatus.Expired => "Probni period istekao",
+                _ => "Nevažeća"
+            };
+
+            LicencaStatusIcon.Foreground = local.Status switch
+            {
+                LicenseOperationalStatus.Active => System.Windows.Media.Brushes.ForestGreen,
+                LicenseOperationalStatus.GracePeriod => System.Windows.Media.Brushes.DarkOrange,
+                _ => System.Windows.Media.Brushes.IndianRed
+            };
+
+            if (local.GraceUntil.HasValue)
+            {
+                TimeSpan remaining = local.GraceUntil.Value - DateTimeOffset.UtcNow;
+
+                LicencaPreostaloText.Text = remaining <= TimeSpan.Zero ? "Istekla"
+                    : remaining.TotalDays >= 1 ? $"{(int)remaining.TotalDays} dana i {remaining.Hours} sati"
+                    : remaining.TotalHours >= 1 ? $"{(int)remaining.TotalHours} sati i {remaining.Minutes} min"
+                    : $"{Math.Max(1, (int)Math.Ceiling(remaining.TotalMinutes))} min";
             }
         }
 
@@ -468,37 +487,45 @@ namespace Caupo.Views
             _localSubscriptionLicenseCount = subscription == null ? 0 : response.Licenses.Count(x =>
                 x.Subscription?.Id == subscription.Id);
 
-            LicencaPlanText.Text = current.Plan.Name;
-            LicencaStatusText.Text = GetLicenseDisplayStatus(current);
-            LicencaStatusIcon.Foreground = GetLicenseStatusBrush(current);
-            LicencaIsticeText.Text = FormatServerDate(current.ExpiresAt);
-            LicencaPocetakText.Text = FormatServerDate(current.PeriodStart);
-            LicencaUredjajText.Text = string.IsNullOrWhiteSpace(current.DeviceName)
-                ? Environment.MachineName : current.DeviceName;
-
-            LicencaPreostaloText.Text = "—";
-
-            if (DateTimeOffset.TryParse(current.ExpiresAt, CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal, out DateTimeOffset expiry))
+            if (local.IsTrial)
             {
-                TimeSpan remaining = expiry - DateTimeOffset.UtcNow;
-                LicencaPreostaloText.Text = remaining <= TimeSpan.Zero ? "Istekla"
-                    : $"{(int)Math.Ceiling(remaining.TotalDays)} dana";
+                UpdateTrialDisplay(local);
+
+                if (!string.IsNullOrWhiteSpace(current.DeviceName))
+                    LicencaUredjajText.Text = current.DeviceName;
+            }
+            else
+            {
+                LicencaPlanText.Text = current.Plan.Name;
+                LicencaStatusText.Text = GetLicenseDisplayStatus(current);
+                LicencaStatusIcon.Foreground = GetLicenseStatusBrush(current);
+                LicencaIsticeText.Text = FormatServerDate(current.ExpiresAt);
+                LicencaPocetakText.Text = FormatServerDate(current.PeriodStart);
+                LicencaUredjajText.Text = string.IsNullOrWhiteSpace(current.DeviceName)
+                    ? Environment.MachineName : current.DeviceName;
+
+                LicencaPreostaloText.Text = "—";
+
+                if (DateTimeOffset.TryParse(current.ExpiresAt, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset expiry))
+                {
+                    TimeSpan remaining = expiry - DateTimeOffset.UtcNow;
+                    LicencaPreostaloText.Text = remaining <= TimeSpan.Zero ? "Istekla"
+                        : $"{(int)Math.Ceiling(remaining.TotalDays)} dana";
+                }
+
+                LicencaPretplataText.Text = subscription == null ? "Ručna obnova"
+                    : subscription.CancelAtPeriodEnd ? "Automatska obnova otkazana za sljedeći period"
+                    : subscription.Status switch
+                    {
+                        "active" => "Automatska obnova aktivna",
+                        "trialing" => "Probna pretplata",
+                        "past_due" => "Plaćanje obnove nije uspjelo",
+                        "canceled" => "Automatska obnova otkazana",
+                        _ => "Status obnove nije dostupan"
+                    };
             }
 
-            LicencaPretplataText.Text = subscription == null ? "Ručna obnova"
-                : subscription.CancelAtPeriodEnd ? "Automatska obnova otkazana za sljedeći period"
-                : subscription.Status switch
-                {
-                    "active" => "Automatska obnova aktivna",
-                    "trialing" => "Probna pretplata",
-                    "past_due" => "Plaćanje obnove nije uspjelo",
-                    "canceled" => "Automatska obnova otkazana",
-                    _ => "Status obnove nije dostupan"
-                };
-
-            ObnoviLicencuButton.Content = current.CanResubscribe
-                ? "Ponovo aktiviraj pretplatu" : "Obnovi licencu";
+            ObnoviLicencuButton.Content = current.CanResubscribe ? "Ponovo aktiviraj pretplatu" : "Obnovi licencu";
 
             var others = response.Licenses.Where(x =>
                 !string.Equals(x.LicensePublicId, local.LicenseId, StringComparison.OrdinalIgnoreCase)).ToList();
@@ -523,8 +550,7 @@ namespace Caupo.Views
         private static string GetLicenseDisplayStatus(CustomerLicense license)
         {
             if (DateTimeOffset.TryParse(license.ExpiresAt, CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal, out DateTimeOffset expiry)
-                && expiry <= DateTimeOffset.UtcNow)
+                DateTimeStyles.AssumeUniversal, out DateTimeOffset expiry) && expiry <= DateTimeOffset.UtcNow)
                 return "Istekla";
 
             return license.Status == "active" ? "Važeća" : "Nevažeća";
@@ -532,8 +558,7 @@ namespace Caupo.Views
 
         private static System.Windows.Media.Brush GetLicenseStatusBrush(CustomerLicense license) =>
             GetLicenseDisplayStatus(license) == "Važeća"
-                ? System.Windows.Media.Brushes.ForestGreen
-                : System.Windows.Media.Brushes.IndianRed;
+                ? System.Windows.Media.Brushes.ForestGreen : System.Windows.Media.Brushes.IndianRed;
 
         private async void OsvjeziLicenciranje_Click(object sender, RoutedEventArgs e) =>
             await LoadLicensingAsync();
@@ -542,7 +567,7 @@ namespace Caupo.Views
         {
             LicenseManager? manager = _licensingManager;
 
-            if (manager == null || _licensingBusy || _licensingCustomer == null
+            if (manager == null || _isTrialLicense || _licensingBusy || _licensingCustomer == null
                 || _licensingTransactionId != null) return;
 
             SetLicensingBusy(true);
@@ -583,8 +608,9 @@ namespace Caupo.Views
             LicenseManager? manager = _licensingManager;
             CustomerLicenseSubscription? subscription = _localCustomerLicense?.Subscription;
 
-            if (manager == null || subscription == null || _licensingBusy || _licensingTransactionId != null
-                || subscription.CancelAtPeriodEnd || subscription.Status is not ("active" or "past_due")) return;
+            if (manager == null || _isTrialLicense || subscription == null || _licensingBusy
+                || _licensingTransactionId != null || subscription.CancelAtPeriodEnd
+                || subscription.Status is not ("active" or "past_due")) return;
 
             string scope = _localSubscriptionLicenseCount > 1
                 ? $"Ova pretplata obuhvata {_localSubscriptionLicenseCount} licenci istog kupca. "
@@ -607,8 +633,7 @@ namespace Caupo.Views
 
             try
             {
-                LicenseApiClient.SubscriptionCancellationResponse result =
-                    await manager.CancelLocalSubscriptionAsync(subscription.Id);
+                LicenseApiClient.SubscriptionCancellationResponse result = await manager.CancelLocalSubscriptionAsync(subscription.Id);
 
                 if (!IsLoaded || !ReferenceEquals(manager, _licensingManager)) return;
 
@@ -637,8 +662,8 @@ namespace Caupo.Views
             LicenseManager? manager = _licensingManager;
             CustomerLicense? license = _localCustomerLicense;
 
-            if (manager == null || license == null || _licensingBusy || _licensingTransactionId != null
-                || (!license.CanRenew && !license.CanResubscribe)) return;
+            if (manager == null || _isTrialLicense || license == null || _licensingBusy
+                || _licensingTransactionId != null || (!license.CanRenew && !license.CanResubscribe)) return;
 
             SetLicensingBusy(true);
 
@@ -668,28 +693,95 @@ namespace Caupo.Views
         private async void KupiDodatneLicence_Click(object sender, RoutedEventArgs e)
         {
             LicenseManager? manager = _licensingManager;
-            if (manager == null || _licensingBusy || _licensingTransactionId != null) return;
 
-            if (!TryGetAdditionalPurchase(out PaddlePlan? plan, out int quantity, out string renewal, out _))
-            {
-                ShowLicensingError("Odaberite ispravan plan, količinu i način plaćanja.");
-                return;
-            }
+            if (manager == null || _licensingBusy || _licensingTransactionId != null) return;
 
             SetLicensingBusy(true);
 
             try
             {
-                CheckoutResponse checkout = await manager.StartAdditionalLicensesAsync(
-                    plan!.Id, quantity, renewal, LicenseApiClient.NewRequestToken());
+                LicenseState local = manager.EvaluateLocal();
 
-                if (IsLoaded && ReferenceEquals(manager, _licensingManager))
-                    await OpenLicensingCheckoutAsync(checkout, "additional_licenses");
+                if (!local.CanOperate)
+                    throw new InvalidOperationException(local.Message);
+
+                if (local.IsTrial)
+                {
+                    LicenseStorage.PendingTrialPurchase? pending = manager.GetPendingTrialPurchase();
+                    int planId;
+                    int quantity;
+                    string renewal;
+                    string requestToken;
+
+                    if (pending != null)
+                    {
+                        planId = pending.PlanId;
+                        quantity = pending.Quantity;
+                        renewal = pending.Renewal;
+                        requestToken = pending.RequestToken;
+                    }
+                    else
+                    {
+                        if (!TryGetAdditionalPurchase(out PaddlePlan? plan, out quantity, out renewal, out _))
+                            throw new InvalidOperationException("Odaberite ispravan plan, količinu i način obnove.");
+
+                        planId = plan!.Id;
+                        requestToken = LicenseApiClient.NewRequestToken();
+                    }
+
+                    CheckoutResponse checkout = await manager.StartTrialPurchaseAsync(planId, quantity, renewal, requestToken);
+
+                    if (!IsLoaded || !ReferenceEquals(manager, _licensingManager)) return;
+
+                    _pendingTrialPurchase = manager.GetPendingTrialPurchase();
+
+                    LicenseApiClient.WpfLicenseResult result = await manager.GetWpfLicenseAsync(checkout.TransactionId, requestToken);
+
+                    if (!IsLoaded || !ReferenceEquals(manager, _licensingManager)) return;
+
+                    if (result.Status == "ready")
+                    {
+                        await ActivatePurchasedTrialLicenseAsync(manager, checkout.TransactionId, requestToken, result.LicenseKey);
+                        ResetLicensingCheckout();
+                        SetLicensingBusy(false);
+                        await LoadLicensingAsync();
+
+                        if (IsLoaded)
+                            LicenciranjePorukaText.Text = "Regularna licenca je uspješno aktivirana. Svi poslovni podaci su sačuvani.";
+
+                        return;
+                    }
+
+                    if (result.Status != "processing")
+                        throw new InvalidOperationException("Server je vratio nepoznat status kupovine.");
+
+                    await OpenLicensingCheckoutAsync(checkout, "new_purchase");
+                }
+                else
+                {
+                    if (!TryGetAdditionalPurchase(out PaddlePlan? plan, out int quantity, out string renewal, out _))
+                        throw new InvalidOperationException("Odaberite ispravan plan, količinu i način obnove.");
+
+                    CheckoutResponse checkout = await manager.StartAdditionalLicensesAsync(
+                        plan!.Id, quantity, renewal, LicenseApiClient.NewRequestToken());
+
+                    if (IsLoaded && ReferenceEquals(manager, _licensingManager))
+                        await OpenLicensingCheckoutAsync(checkout, "additional_licenses");
+                }
             }
             catch (Exception ex)
             {
                 Debug.WriteLine($"[LICENSING] Kupovina: {ex}");
-                ShowLicensingError("Kupovina nije pokrenuta.\n\n" + ex.Message);
+
+                if (IsLoaded && ReferenceEquals(manager, _licensingManager))
+                {
+                    SetLicensingBusy(false);
+
+                    if (_isTrialLicense)
+                        await LoadLicensingAsync();
+
+                    ShowLicensingError("Kupovina nije završena.\n\n" + ex.Message);
+                }
             }
             finally
             {
@@ -703,8 +795,7 @@ namespace Caupo.Views
         private void DodatneLicenceKolicina_Changed(object sender, TextChangedEventArgs e) =>
             UpdateAdditionalPrice();
 
-        private bool TryGetAdditionalPurchase(out PaddlePlan? plan, out int quantity,
-            out string renewal, out long unitAmount)
+        private bool TryGetAdditionalPurchase(out PaddlePlan? plan, out int quantity, out string renewal, out long unitAmount)
         {
             plan = DodatneLicencePlanCombo?.SelectedItem as PaddlePlan;
             quantity = 0;
@@ -731,6 +822,17 @@ namespace Caupo.Views
         {
             if (DodatneLicenceCijenaText == null || KupiDodatneLicenceButton == null) return;
 
+            if (_isTrialLicense && _pendingTrialPurchase != null)
+            {
+                DodatneLicenceCijenaText.Text = "Prethodno započeta kupovina.";
+                KupiDodatneLicenceButton.Content = "Nastavi kupovinu";
+                KupiDodatneLicenceButton.IsEnabled = !_licensingBusy && _licensingManager != null
+                    && _licensingCustomer != null && _licensingTransactionId == null;
+                return;
+            }
+
+            KupiDodatneLicenceButton.Content = "Nastavi na plaćanje";
+
             if (!TryGetAdditionalPurchase(out _, out int quantity, out _, out long unitAmount))
             {
                 DodatneLicenceCijenaText.Text = "Odaberite plan i broj licenci.";
@@ -740,8 +842,7 @@ namespace Caupo.Views
 
             var culture = CultureInfo.GetCultureInfo("de-DE");
 
-            DodatneLicenceCijenaText.Text =
-                $"{(unitAmount / 100m).ToString("N2", culture)} EUR × {quantity} = "
+            DodatneLicenceCijenaText.Text = $"{(unitAmount / 100m).ToString("N2", culture)} EUR × {quantity} = "
                 + $"{(unitAmount * quantity / 100m).ToString("N2", culture)} EUR";
 
             KupiDodatneLicenceButton.IsEnabled = !_licensingBusy && _licensingManager != null
@@ -767,6 +868,7 @@ namespace Caupo.Views
             try
             {
                 await LicenciranjePaddleWebView.EnsureCoreWebView2Async();
+
                 if (!IsLoaded || _licensingTransactionId != checkout.TransactionId) return;
 
                 LicenciranjePaddleWebView.CoreWebView2.WebMessageReceived -= LicensingPaddle_WebMessageReceived;
@@ -775,8 +877,7 @@ namespace Caupo.Views
                 string theme = App.CurrentTheme == "Svijetla" ? "light" : "dark";
 
                 LicenciranjePaddleWebView.CoreWebView2.Navigate(
-                    "https://caupo.app/checkout/wpf.php?_ptxn="
-                    + Uri.EscapeDataString(checkout.TransactionId) + "#" + theme);
+                    "https://caupo.app/checkout/wpf.php?_ptxn=" + Uri.EscapeDataString(checkout.TransactionId) + "#" + theme);
             }
             catch
             {
@@ -830,15 +931,13 @@ namespace Caupo.Views
                         if (_licensingPaymentCompleted) break;
 
                         _licensingPaymentCompleted = true;
-                        LicenciranjeCheckoutStatusText.Text =
-                            "Plaćanje je prihvaćeno. Čeka se potvrda Caupo servera...";
+                        LicenciranjeCheckoutStatusText.Text = "Plaćanje je prihvaćeno. Čeka se potvrda Caupo servera...";
 
                         _licensingPollCts?.Cancel();
                         _licensingPollCts?.Dispose();
-                        _licensingPollCts = new System.Threading.CancellationTokenSource();
+                        _licensingPollCts = new CancellationTokenSource();
 
-                        _ = ConfirmLicensingPurchaseAsync(
-                            transactionId, _licensingOperation!, _licensingPollCts.Token);
+                        _ = ConfirmLicensingPurchaseAsync(transactionId, _licensingOperation!, _licensingPollCts.Token);
                         break;
 
                     case "caupo-checkout-closed":
@@ -847,10 +946,8 @@ namespace Caupo.Views
                         break;
 
                     case "caupo-checkout-error":
-                        LicenciranjeCheckoutStatusText.Text =
-                            root.TryGetProperty("message", out JsonElement message)
-                                ? message.GetString() ?? "Greška pri plaćanju."
-                                : "Greška pri plaćanju.";
+                        LicenciranjeCheckoutStatusText.Text = root.TryGetProperty("message", out JsonElement message)
+                            ? message.GetString() ?? "Greška pri plaćanju." : "Greška pri plaćanju.";
                         break;
                 }
             }
@@ -860,26 +957,109 @@ namespace Caupo.Views
             }
         }
 
-        private async Task ConfirmLicensingPurchaseAsync(string transactionId, string operation,
-            System.Threading.CancellationToken cancellationToken)
+        private async Task ActivatePurchasedTrialLicenseAsync(LicenseManager manager,
+            string transactionId, string requestToken, string licenseKey)
+        {
+            _trialActivationRunning = true;
+            ZatvoriLicenciranjeCheckoutButton.IsEnabled = false;
+
+            try
+            {
+                LicenseState state = await manager.ActivateAsync(licenseKey);
+
+                if (!state.CanOperate || state.IsTrial)
+                    throw new InvalidOperationException(state.Message);
+
+                manager.ClearCompletedTrialPurchase(transactionId, requestToken);
+                _pendingTrialPurchase = null;
+                _isTrialLicense = false;
+            }
+            finally
+            {
+                _trialActivationRunning = false;
+                ZatvoriLicenciranjeCheckoutButton.IsEnabled = true;
+            }
+        }
+
+        private async Task ConfirmTrialPurchaseAsync(LicenseManager manager, string transactionId, CancellationToken cancellationToken)
+        {
+            LicenseStorage.PendingTrialPurchase pending = manager.GetPendingTrialPurchase()
+                ?? throw new InvalidOperationException("Podaci započete kupovine nisu dostupni.");
+
+            if (pending.TransactionId != transactionId)
+                throw new InvalidOperationException("Kupovina nije povezana s probnom licencom.");
+
+            for (int attempt = 0; attempt < 60; attempt++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                LicenseApiClient.WpfLicenseResult result;
+
+                try
+                {
+                    result = await manager.GetWpfLicenseAsync(transactionId, pending.RequestToken, cancellationToken);
+                }
+                catch (HttpRequestException ex)
+                {
+                    Debug.WriteLine($"[LICENSING] Provjera servera: {ex.Message}");
+                    await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
+                    continue;
+                }
+
+                if (cancellationToken.IsCancellationRequested || _licensingTransactionId != transactionId
+                    || !IsLoaded || !ReferenceEquals(manager, _licensingManager)) return;
+
+                if (result.Status == "ready")
+                {
+                    LicenciranjeCheckoutStatusText.Text = "Aktiviram regularnu licencu na ovom računaru...";
+
+                    await ActivatePurchasedTrialLicenseAsync(manager, transactionId, pending.RequestToken, result.LicenseKey);
+
+                    if (!IsLoaded || !ReferenceEquals(manager, _licensingManager)) return;
+
+                    ResetLicensingCheckout();
+                    await LoadLicensingAsync();
+
+                    LicenciranjePorukaText.Text = pending.Quantity == 1
+                        ? "Regularna licenca je uspješno aktivirana. Svi poslovni podaci su sačuvani."
+                        : $"Regularna licenca je aktivirana. Preostalih {pending.Quantity - 1} licenci dostupno je za druge računare.";
+
+                    return;
+                }
+
+                if (result.Status != "processing")
+                    throw new InvalidOperationException("Server je vratio nepoznat status kupovine.");
+
+                await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
+            }
+
+            if (IsLoaded && _licensingTransactionId == transactionId)
+                LicenciranjeCheckoutStatusText.Text = "Potvrda izdavanja licence još nije stigla. "
+                    + "Možete zatvoriti prozor i kasnije nastaviti kupovinu bez ponovnog plaćanja iste narudžbe.";
+        }
+
+        private async Task ConfirmLicensingPurchaseAsync(string transactionId, string operation, CancellationToken cancellationToken)
         {
             try
             {
                 LicenseManager? manager = _licensingManager;
                 if (manager == null) return;
 
-                // Najviše dva minuta automatske provjere, bez ponovnog pokretanja kupovine.
+                if (operation == "new_purchase")
+                {
+                    await ConfirmTrialPurchaseAsync(manager, transactionId, cancellationToken);
+                    return;
+                }
+
                 for (int attempt = 0; attempt < 60; attempt++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
 
                     try
                     {
-                        CustomerLicensesResponse response = await manager.GetCustomerLicensesAsync(
-                            transactionId, cancellationToken);
+                        CustomerLicensesResponse response = await manager.GetCustomerLicensesAsync(transactionId, cancellationToken);
 
-                        if (cancellationToken.IsCancellationRequested
-                            || _licensingTransactionId != transactionId || !IsLoaded) return;
+                        if (cancellationToken.IsCancellationRequested || _licensingTransactionId != transactionId || !IsLoaded) return;
 
                         CustomerOrderStatus? order = response.Order;
 
@@ -906,8 +1086,7 @@ namespace Caupo.Views
 
                         if (order?.Status == "failed")
                         {
-                            LicenciranjeCheckoutStatusText.Text =
-                                "Obrada narudžbe nije uspjela. Provjerite status uplate.";
+                            LicenciranjeCheckoutStatusText.Text = "Obrada narudžbe nije uspjela. Provjerite status uplate.";
                             return;
                         }
                     }
@@ -920,8 +1099,7 @@ namespace Caupo.Views
                 }
 
                 if (IsLoaded && _licensingTransactionId == transactionId)
-                    LicenciranjeCheckoutStatusText.Text =
-                        "Plaćanje je evidentirano, ali potvrda izdavanja još nije stigla. "
+                    LicenciranjeCheckoutStatusText.Text = "Plaćanje je evidentirano, ali potvrda izdavanja još nije stigla. "
                         + "Možete zatvoriti prozor i kasnije osvježiti licence.";
             }
             catch (OperationCanceledException) { }
@@ -931,8 +1109,7 @@ namespace Caupo.Views
                 Debug.WriteLine($"[LICENSING] Potvrda kupovine: {ex}");
 
                 if (IsLoaded && _licensingTransactionId == transactionId)
-                    LicenciranjeCheckoutStatusText.Text =
-                        "Provjera narudžbe nije uspjela: " + ex.Message;
+                    LicenciranjeCheckoutStatusText.Text = "Provjera narudžbe nije uspjela: " + ex.Message;
             }
         }
 
@@ -966,17 +1143,20 @@ namespace Caupo.Views
 
         private async void ZatvoriLicenciranjeCheckout_Click(object sender, RoutedEventArgs e)
         {
-            if (_licensingCheckoutInitializing) return;
+            if (_licensingCheckoutInitializing || _trialActivationRunning) return;
 
             bool completed = _licensingPaymentCompleted;
+            bool trialPurchase = _licensingOperation == "new_purchase";
+
             ResetLicensingCheckout();
 
-            if (completed) await LoadLicensingAsync();
+            if (completed || trialPurchase) await LoadLicensingAsync();
         }
 
         private void ResetLicensingCheckout()
         {
             _licensingPollCts?.Cancel();
+            _licensingPollCts?.Dispose();
             _licensingPollCts = null;
             _licensingTransactionId = null;
             _licensingOperation = null;
@@ -1001,17 +1181,25 @@ namespace Caupo.Views
             if (ObnoviLicencuButton == null || KupiDodatneLicenceButton == null
                 || OtvoriUpravljanjePlacanjimaButton == null) return;
 
-            ObnoviLicencuButton.IsEnabled = !_licensingBusy && _licensingTransactionId == null
+            bool available = !_licensingBusy && !_trialActivationRunning && _licensingTransactionId == null;
+
+            ObnoviLicencuButton.IsEnabled = available && !_isTrialLicense
                 && (_localCustomerLicense?.CanRenew == true || _localCustomerLicense?.CanResubscribe == true);
 
             CustomerLicenseSubscription? subscription = _localCustomerLicense?.Subscription;
 
-            OtkaziAutomatskuObnovuButton.IsEnabled = !_licensingBusy && _licensingTransactionId == null
+            OtkaziAutomatskuObnovuButton.IsEnabled = available && !_isTrialLicense
                 && subscription != null && !subscription.CancelAtPeriodEnd
                 && subscription.Status is "active" or "past_due";
 
-            OtvoriUpravljanjePlacanjimaButton.IsEnabled = !_licensingBusy && _licensingTransactionId == null
+            OtvoriUpravljanjePlacanjimaButton.IsEnabled = available && !_isTrialLicense
                 && _licensingManager != null && _licensingCustomer != null && _localCustomerLicense != null;
+
+            bool selectionAvailable = available && _pendingTrialPurchase == null;
+
+            DodatneLicencePlanCombo.IsEnabled = selectionAvailable;
+            DodatneLicenceKolicinaText.IsEnabled = selectionAvailable;
+            DodatneLicenceObnovaCombo.IsEnabled = selectionAvailable;
 
             UpdateAdditionalPrice();
         }
@@ -1021,13 +1209,16 @@ namespace Caupo.Views
 
         private static string FormatServerDate(string? date) =>
             DateTime.TryParse(date, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTime value)
-                ? value.ToLocalTime().ToString("dd.MM.yyyy. HH:mm", CultureInfo.CurrentCulture)
-                : "—";
+                ? value.ToLocalTime().ToString("dd.MM.yyyy. HH:mm", CultureInfo.CurrentCulture) : "—";
 
         private void ShowLicensingError(string message)
         {
             LicenciranjePorukaText.Text = message;
+            ShowSettingsMessage("Caupo - Licenciranje", message);
+        }
 
+        private void ShowSettingsMessage(string title, string message)
+        {
             var dialog = new MyMessageBox();
             Window? owner = Window.GetWindow(this);
 
@@ -1037,7 +1228,7 @@ namespace Caupo.Views
                 dialog.WindowStartupLocation = WindowStartupLocation.CenterOwner;
             }
 
-            dialog.MessageTitle.Text = "Caupo - Licenciranje";
+            dialog.MessageTitle.Text = title;
             dialog.MessageText.Text = message;
             dialog.ShowDialog();
         }
@@ -1045,6 +1236,7 @@ namespace Caupo.Views
         private void DisposeLicensing()
         {
             _licensingPollCts?.Cancel();
+            _licensingPollCts?.Dispose();
             _licensingPollCts = null;
             _licensingTransactionId = null;
 
@@ -1055,5 +1247,7 @@ namespace Caupo.Views
             _licensingManager?.Dispose();
             _licensingManager = null;
         }
+
+        #endregion
     }
 }

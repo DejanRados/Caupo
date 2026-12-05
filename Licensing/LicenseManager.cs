@@ -1,8 +1,10 @@
 ﻿using Caupo.Licensing.Models;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -59,28 +61,23 @@ public sealed class LicenseManager : IDisposable
                 return State = LicenseState.NotActivated();
 
             if (!string.Equals(stored.PublicKey, _device.PublicKey, StringComparison.Ordinal))
-                return State = new LicenseState(
-                    LicenseOperationalStatus.Invalid, "Identitet instalacije se promijenio.");
+                return State = new LicenseState(LicenseOperationalStatus.Invalid, "Identitet instalacije se promijenio.");
 
             DateTimeOffset now = DateTimeOffset.UtcNow;
 
             if (now < stored.LastCheckedUtc.AddMinutes(-5))
-                return State = new LicenseState(
-                    LicenseOperationalStatus.ClockError, "Windows sat je vraćen unazad. Provjerite vrijeme.");
+                return State = new LicenseState(LicenseOperationalStatus.ClockError, "Windows sat je vraćen unazad. Provjerite vrijeme.");
 
-            LicenseState validated = _validator.Validate(
-                stored.Token, stored.DeviceId, _device.FingerprintSha256, now);
+            LicenseState validated = _validator.Validate(stored.Token, stored.DeviceId, _device.FingerprintSha256, now);
 
             if (validated.Status is LicenseOperationalStatus.Active or LicenseOperationalStatus.GracePeriod)
                 _storage.UpdateLastChecked(now);
 
             return State = validated;
         }
-        catch (Exception ex) when (ex is CryptographicException or IOException
-            or UnauthorizedAccessException or JsonException)
+        catch (Exception ex) when (ex is CryptographicException or IOException or UnauthorizedAccessException or JsonException)
         {
-            return State = new LicenseState(
-                LicenseOperationalStatus.Invalid, "Lokalni podaci licence nisu dostupni ili su neispravni.");
+            return State = new LicenseState(LicenseOperationalStatus.Invalid, "Lokalni podaci licence nisu dostupni ili su neispravni.");
         }
     }
 
@@ -93,10 +90,8 @@ public sealed class LicenseManager : IDisposable
         {
             LicenseState local = EvaluateLocal();
 
-            if (local.Status is LicenseOperationalStatus.NotActivated
-                or LicenseOperationalStatus.Invalid or LicenseOperationalStatus.ClockError
-                || string.IsNullOrWhiteSpace(local.LicenseId)
-                || string.IsNullOrWhiteSpace(local.DeviceId))
+            if (local.Status is LicenseOperationalStatus.NotActivated or LicenseOperationalStatus.Invalid or LicenseOperationalStatus.ClockError
+                || string.IsNullOrWhiteSpace(local.LicenseId) || string.IsNullOrWhiteSpace(local.DeviceId))
                 return local;
 
             try
@@ -105,8 +100,7 @@ public sealed class LicenseManager : IDisposable
                     _device, local.LicenseId, local.DeviceId, cancellationToken);
 
                 if (response.Status == "inactive")
-                    return State = new LicenseState(
-                        LicenseOperationalStatus.Invalid, "Licenca više nije aktivna na serveru.");
+                    return State = new LicenseState(LicenseOperationalStatus.Invalid, "Licenca više nije aktivna na serveru.");
 
                 if (response.Status != "active")
                     return State = local;
@@ -117,12 +111,10 @@ public sealed class LicenseManager : IDisposable
                     return State = local;
 
                 DateTimeOffset now = DateTimeOffset.UtcNow;
-                LicenseState verified = _validator.Validate(
-                    response.Token, response.DeviceId, _device.FingerprintSha256, now);
+                LicenseState verified = _validator.Validate(response.Token, response.DeviceId, _device.FingerprintSha256, now);
 
                 if (verified.Status != LicenseOperationalStatus.Active
-                    || verified.LicenseId != local.LicenseId
-                    || verified.DeviceId != local.DeviceId)
+                    || verified.LicenseId != local.LicenseId || verified.DeviceId != local.DeviceId)
                     return State = local;
 
                 _storage.SaveBoundLicense(response.Token, response.DeviceId, _device.PublicKey, now);
@@ -147,6 +139,185 @@ public sealed class LicenseManager : IDisposable
         return await _api.GetCatalogAsync(cancellationToken);
     }
 
+    public async Task<LicenseState> StartTrialAsync(PaddleCustomer customer, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(customer);
+        await _sync.WaitAsync(cancellationToken);
+
+        try
+        {
+            LicenseState local = EvaluateLocal();
+
+            if (local.Status != LicenseOperationalStatus.NotActivated)
+                throw new InvalidOperationException("Probnu verziju moguće je pokrenuti samo na neaktiviranoj instalaciji Caupa.");
+
+            LastActivatedCustomer = null;
+
+            LicenseClaimResponse response = await _api.StartTrialAsync(_device, customer, cancellationToken);
+
+            if (response.Status != "active" || string.IsNullOrWhiteSpace(response.Token)
+                || string.IsNullOrWhiteSpace(response.LicenseId) || string.IsNullOrWhiteSpace(response.DeviceId)
+                || response.Customer is null)
+                return State = new LicenseState(LicenseOperationalStatus.Invalid, "Server nije odobrio aktivaciju probne licence.");
+
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            LicenseState verified = _validator.Validate(response.Token, response.DeviceId, _device.FingerprintSha256, now);
+
+            if (verified.Status != LicenseOperationalStatus.Active || !verified.IsTrial
+                || verified.LicenseId != response.LicenseId || verified.DeviceId != response.DeviceId)
+                return State = new LicenseState(LicenseOperationalStatus.Invalid, "Digitalna provjera probne licence nije uspjela.");
+
+            _storage.SaveBoundLicense(response.Token, response.DeviceId, _device.PublicKey, now);
+
+            LastActivatedCustomer = response.Customer;
+            return State = verified;
+        }
+        finally
+        {
+            _sync.Release();
+        }
+    }
+
+    public async Task<PaddleCustomer> GetTrialCustomerAsync(CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        await _sync.WaitAsync(cancellationToken);
+
+        try
+        {
+            LicenseState local = RequireTrialLicense();
+            CustomerLicensesResponse overview = await LoadCustomerLicensesAsync(local, null, cancellationToken);
+
+            return overview.Customer
+                ?? throw new InvalidOperationException("Server nije vratio podatke kupca.");
+        }
+        finally
+        {
+            _sync.Release();
+        }
+    }
+
+    public LicenseStorage.PendingTrialPurchase? GetPendingTrialPurchase()
+    {
+        ThrowIfDisposed();
+
+        LicenseState local = RequireTrialLicense();
+        LicenseStorage.PendingTrialPurchase? purchase = _storage.LoadPendingTrialPurchase();
+
+        if (purchase is not null && !string.Equals(purchase.LicenseId, local.LicenseId, StringComparison.Ordinal))
+            throw new InvalidOperationException("Započeta kupovina pripada drugoj probnoj licenci.");
+
+        return purchase;
+    }
+
+    public async Task<CheckoutResponse> StartTrialPurchaseAsync(
+        int planId, int quantity, string renewal, string requestToken, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        await _sync.WaitAsync(cancellationToken);
+
+        try
+        {
+            LicenseState local = RequireTrialLicense();
+            LicenseStorage.PendingTrialPurchase? purchase = _storage.LoadPendingTrialPurchase();
+
+            if (purchase is not null)
+            {
+                if (purchase.LicenseId != local.LicenseId)
+                    throw new InvalidOperationException("Započeta kupovina pripada drugoj probnoj licenci.");
+
+                if (purchase.RequestToken != requestToken || purchase.PlanId != planId
+                    || purchase.Quantity != quantity || purchase.Renewal != renewal)
+                    throw new InvalidOperationException("Postoji započeta kupovina. Potrebno je nastaviti prethodnu kupovinu.");
+            }
+            else
+            {
+                purchase = new LicenseStorage.PendingTrialPurchase
+                {
+                    LicenseId = local.LicenseId!,
+                    RequestToken = requestToken,
+                    PlanId = planId,
+                    Quantity = quantity,
+                    Renewal = renewal
+                };
+
+                _storage.SavePendingTrialPurchase(purchase);
+            }
+
+            try
+            {
+                if (purchase.TransactionId is not null)
+                {
+                    CustomerLicensesResponse overview = await LoadCustomerLicensesAsync(
+                        local, purchase.TransactionId, cancellationToken);
+
+                    if (overview.Order?.OrderType == "new_purchase" && overview.Order.Status == "canceled")
+                    {
+                        _storage.ClearPendingTrialPurchase();
+                        throw new InvalidOperationException("Prethodna Paddle transakcija je otkazana. Pokrenite novu kupovinu.");
+                    }
+                }
+
+                CheckoutResponse result = await _api.StartTrialPurchaseAsync(
+                    _device, local.DeviceId!, purchase.PlanId, purchase.Quantity,
+                    purchase.Renewal, purchase.RequestToken, cancellationToken);
+
+                if (purchase.TransactionId is not null && purchase.TransactionId != result.TransactionId)
+                    throw new InvalidOperationException("Server je vratio drugu transakciju za započetu kupovinu.");
+
+                purchase.TransactionId = result.TransactionId;
+                _storage.SavePendingTrialPurchase(purchase);
+
+                return result;
+            }
+            catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Conflict
+                && ex.Message == "Prethodna Paddle transakcija je otkazana. Potrebna je nova narudžba.")
+            {
+                _storage.ClearPendingTrialPurchase();
+                throw;
+            }
+        }
+        finally
+        {
+            _sync.Release();
+        }
+    }
+
+    public void ClearCompletedTrialPurchase(string transactionId, string requestToken)
+    {
+        ThrowIfDisposed();
+
+        LicenseState local = EvaluateLocal();
+
+        if (!local.CanOperate || local.IsTrial)
+            throw new InvalidOperationException("Regularna licenca još nije aktivirana.");
+
+        try
+        {
+            LicenseStorage.PendingTrialPurchase? purchase = _storage.LoadPendingTrialPurchase();
+
+            if (purchase is not null && purchase.TransactionId == transactionId && purchase.RequestToken == requestToken)
+                _storage.ClearPendingTrialPurchase();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or JsonException)
+        {
+            Debug.WriteLine($"[LICENSING] Pending trial purchase cleanup: {ex.Message}");
+        }
+    }
+
+    private LicenseState RequireTrialLicense()
+    {
+        LicenseState local = EvaluateLocal();
+
+        if (!local.IsTrial || local.Status is not (LicenseOperationalStatus.Active
+            or LicenseOperationalStatus.GracePeriod or LicenseOperationalStatus.Expired)
+            || string.IsNullOrWhiteSpace(local.LicenseId) || string.IsNullOrWhiteSpace(local.DeviceId))
+            throw new InvalidOperationException("Potrebna je ispravna probna licenca ovog računara.");
+
+        return local;
+    }
+
     public async Task<CheckoutResponse> StartPurchaseAsync(
         PaddleCustomer customer, int planId, int quantity, string renewal, string requestToken,
         CancellationToken cancellationToken = default)
@@ -156,8 +327,7 @@ public sealed class LicenseManager : IDisposable
 
         try
         {
-            return await _api.StartCheckoutAsync(
-                customer, planId, quantity, renewal, requestToken, cancellationToken);
+            return await _api.StartCheckoutAsync(customer, planId, quantity, renewal, requestToken, cancellationToken);
         }
         finally
         {
@@ -228,8 +398,7 @@ public sealed class LicenseManager : IDisposable
             LicenseApiClient.SubscriptionCancellationResponse result = await _api.CancelSubscriptionAsync(
                 _device, local.DeviceId!, subscriptionId, cancellationToken);
 
-            if (result.SubscriptionId != subscriptionId
-                || result.Status is not ("cancellation_scheduled" or "canceled"))
+            if (result.SubscriptionId != subscriptionId || result.Status is not ("cancellation_scheduled" or "canceled"))
                 throw new InvalidOperationException("Server nije potvrdio otkazivanje automatske obnove.");
 
             return result;
@@ -252,14 +421,12 @@ public sealed class LicenseManager : IDisposable
             CustomerLicensesResponse overview = await LoadCustomerLicensesAsync(local, null, cancellationToken);
 
             CustomerLicense? license = overview.Licenses.FirstOrDefault(x =>
-                x.LicenseId == licenseId && string.Equals(x.LicensePublicId, local.LicenseId,
-                    StringComparison.OrdinalIgnoreCase));
+                x.LicenseId == licenseId && string.Equals(x.LicensePublicId, local.LicenseId, StringComparison.OrdinalIgnoreCase));
 
             if (license == null || license.Plan.Id != planId || !license.CanRenew)
                 throw new InvalidOperationException("Ručna obnova nije dostupna za lokalnu licencu.");
 
-            return await _api.StartLicenseRenewalAsync(
-                _device, local.DeviceId!, licenseId, planId, requestToken, cancellationToken);
+            return await _api.StartLicenseRenewalAsync(_device, local.DeviceId!, licenseId, planId, requestToken, cancellationToken);
         }
         finally
         {
@@ -279,14 +446,12 @@ public sealed class LicenseManager : IDisposable
             CustomerLicensesResponse overview = await LoadCustomerLicensesAsync(local, null, cancellationToken);
 
             CustomerLicense? license = overview.Licenses.FirstOrDefault(x =>
-                x.LicenseId == licenseId && string.Equals(x.LicensePublicId, local.LicenseId,
-                    StringComparison.OrdinalIgnoreCase));
+                x.LicenseId == licenseId && string.Equals(x.LicensePublicId, local.LicenseId, StringComparison.OrdinalIgnoreCase));
 
             if (license == null || license.Plan.Id != planId || !license.CanResubscribe)
                 throw new InvalidOperationException("Ponovna aktivacija pretplate nije dostupna za lokalnu licencu.");
 
-            return await _api.StartSubscriptionRenewalAsync(
-                _device, local.DeviceId!, licenseId, planId, requestToken, cancellationToken);
+            return await _api.StartSubscriptionRenewalAsync(_device, local.DeviceId!, licenseId, planId, requestToken, cancellationToken);
         }
         finally
         {
@@ -295,8 +460,7 @@ public sealed class LicenseManager : IDisposable
     }
 
     public async Task<CheckoutResponse> StartAdditionalLicensesAsync(
-        int planId, int quantity, string renewal, string requestToken,
-        CancellationToken cancellationToken = default)
+        int planId, int quantity, string renewal, string requestToken, CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
         await _sync.WaitAsync(cancellationToken);
@@ -304,8 +468,7 @@ public sealed class LicenseManager : IDisposable
         try
         {
             LicenseState local = RequireLocalLicense();
-            return await _api.StartAdditionalLicensesAsync(
-                _device, local.DeviceId!, planId, quantity, renewal, requestToken, cancellationToken);
+            return await _api.StartAdditionalLicensesAsync(_device, local.DeviceId!, planId, quantity, renewal, requestToken, cancellationToken);
         }
         finally
         {
@@ -317,8 +480,7 @@ public sealed class LicenseManager : IDisposable
     {
         LicenseState local = EvaluateLocal();
 
-        if (!local.CanOperate || string.IsNullOrWhiteSpace(local.LicenseId)
-            || string.IsNullOrWhiteSpace(local.DeviceId))
+        if (!local.CanOperate || string.IsNullOrWhiteSpace(local.LicenseId) || string.IsNullOrWhiteSpace(local.DeviceId))
             throw new InvalidOperationException("Potrebna je aktivirana licenca ovog računara.");
 
         return local;
@@ -327,8 +489,7 @@ public sealed class LicenseManager : IDisposable
     private async Task<CustomerLicensesResponse> LoadCustomerLicensesAsync(
         LicenseState local, string? transactionId, CancellationToken cancellationToken)
     {
-        CustomerLicensesResponse result = await _api.GetCustomerLicensesAsync(
-            _device, local.DeviceId!, transactionId, cancellationToken);
+        CustomerLicensesResponse result = await _api.GetCustomerLicensesAsync(_device, local.DeviceId!, transactionId, cancellationToken);
 
         if (result.Customer is null || result.Licenses is null || !result.Licenses.Any(x =>
             string.Equals(x.LicensePublicId, local.LicenseId, StringComparison.OrdinalIgnoreCase)))
@@ -341,8 +502,7 @@ public sealed class LicenseManager : IDisposable
         return result;
     }
 
-    public async Task<LicenseState> ActivateAsync(
-        string licenseKey, CancellationToken cancellationToken = default)
+    public async Task<LicenseState> ActivateAsync(string licenseKey, CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
         await _sync.WaitAsync(cancellationToken);
@@ -351,29 +511,20 @@ public sealed class LicenseManager : IDisposable
         {
             LastActivatedCustomer = null;
 
-            LicenseClaimResponse response = await _api.ActivateAsync(
-                _device, licenseKey, cancellationToken);
+            LicenseClaimResponse response = await _api.ActivateAsync(_device, licenseKey, cancellationToken);
 
             if (response.Status != "active" || string.IsNullOrWhiteSpace(response.Token)
                 || string.IsNullOrWhiteSpace(response.DeviceId))
-            {
-                return State = new LicenseState(
-                    LicenseOperationalStatus.Invalid, "Server nije odobrio aktivaciju.");
-            }
+                return State = new LicenseState(LicenseOperationalStatus.Invalid, "Server nije odobrio aktivaciju.");
 
             LicenseState verified = _validator.Validate(
                 response.Token, response.DeviceId, _device.FingerprintSha256, DateTimeOffset.UtcNow);
 
             if (verified.Status is not (LicenseOperationalStatus.Active or LicenseOperationalStatus.GracePeriod)
-                || verified.LicenseId != response.LicenseId
-                || verified.DeviceId != response.DeviceId)
-            {
-                return State = new LicenseState(
-                    LicenseOperationalStatus.Invalid, "Digitalna provjera licence nije uspjela.");
-            }
+                || verified.LicenseId != response.LicenseId || verified.DeviceId != response.DeviceId)
+                return State = new LicenseState(LicenseOperationalStatus.Invalid, "Digitalna provjera licence nije uspjela.");
 
-            _storage.SaveBoundLicense(
-                response.Token, response.DeviceId, _device.PublicKey, DateTimeOffset.UtcNow);
+            _storage.SaveBoundLicense(response.Token, response.DeviceId, _device.PublicKey, DateTimeOffset.UtcNow);
 
             LastActivatedCustomer = response.Customer;
             return State = verified;
@@ -384,8 +535,7 @@ public sealed class LicenseManager : IDisposable
         }
     }
 
-    public Task<LicenseState> ActivateManualAsync(
-        string licenseKey, CancellationToken cancellationToken = default) =>
+    public Task<LicenseState> ActivateManualAsync(string licenseKey, CancellationToken cancellationToken = default) =>
         ActivateAsync(licenseKey, cancellationToken);
 
     public Task<LicenseState> InitializeAsync(CancellationToken cancellationToken = default) =>

@@ -28,6 +28,8 @@ public sealed class LicenseWizardViewModel : INotifyPropertyChanged
     private string? _requestContent;
     private string? _selectedFiscalRegion;
     private bool _manualActivationNeedsRegion;
+    private bool _isTrialStart;
+    private bool _isTrialPurchase;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -68,11 +70,41 @@ public sealed class LicenseWizardViewModel : INotifyPropertyChanged
     public bool IsActivation => Step == 5;
     public bool IsMultiLicenseDecision => Step == 6;
 
+    public bool IsTrialStart
+    {
+        get => _isTrialStart;
+        private set
+        {
+            if (_isTrialStart == value) return;
+            _isTrialStart = value;
+            Notify();
+            Notify(nameof(CustomerNextButtonText));
+            Notify(nameof(StepTitle));
+        }
+    }
+
+    public bool IsTrialPurchase
+    {
+        get => _isTrialPurchase;
+        private set
+        {
+            if (_isTrialPurchase == value) return;
+            _isTrialPurchase = value;
+            Notify();
+            Notify(nameof(ShouldAutomaticallyActivate));
+        }
+    }
+
+    public bool CanStartTrial => _licenseManager.EvaluateLocal().Status == LicenseOperationalStatus.NotActivated;
+    public bool HasTrialLicense => _licenseManager.EvaluateLocal().IsTrial;
+
+    public string CustomerNextButtonText => IsTrialStart ? "Pokreni probnu verziju" : "Dalje";
+
     public string StepTitle => Step switch
     {
         0 => "Licenciranje Caupa",
         1 => "Odaberite licencu",
-        2 => "Podaci kupca",
+        2 => IsTrialStart ? "Aktivacija probne verzije" : "Podaci kupca",
         3 => "Pregled kupovine",
         4 => "Plaćanje",
         5 => "Aktivacija licence",
@@ -126,6 +158,9 @@ public sealed class LicenseWizardViewModel : INotifyPropertyChanged
             _quantityText = value;
             Notify();
             NotifyPrice();
+            Notify(nameof(PurchasedQuantity));
+            Notify(nameof(IsSingleLicensePurchase));
+            Notify(nameof(ShouldAutomaticallyActivate));
         }
     }
 
@@ -276,13 +311,87 @@ public sealed class LicenseWizardViewModel : INotifyPropertyChanged
         return null;
     }
 
+    public void OpenTrial()
+    {
+        if (!CanStartTrial)
+            throw new InvalidOperationException("Probna verzija nije dostupna za ovu instalaciju Caupa.");
+
+        IsTrialPurchase = false;
+        IsTrialStart = true;
+        ManualActivationNeedsRegion = false;
+        StatusMessage = string.Empty;
+        Step = 2;
+    }
+
+    public async Task<LicenseState> StartTrialAsync(CancellationToken cancellationToken = default)
+    {
+        if (!IsTrialStart || !IsCustomer)
+            throw new InvalidOperationException("Pokretanje probne verzije nije dostupno.");
+
+        string? error = ValidateCustomer();
+        if (error is not null)
+            throw new InvalidOperationException(error);
+
+        Busy = true;
+        StatusMessage = "Aktiviram probnu verziju Caupa...";
+
+        try
+        {
+            LicenseState state = await _licenseManager.StartTrialAsync(Customer, cancellationToken);
+
+            if (!state.CanOperate || !state.IsTrial)
+            {
+                StatusMessage = state.Message;
+                return state;
+            }
+
+            PaddleCustomer customer = _licenseManager.LastActivatedCustomer
+                ?? throw new InvalidOperationException("Server nije vratio podatke kupca.");
+
+            CopyCustomer(customer);
+            SaveCustomerSettings();
+
+            Notify(nameof(CanStartTrial));
+            Notify(nameof(HasTrialLicense));
+
+            StatusMessage = "Probna verzija Caupa uspješno je aktivirana na 14 dana.";
+            return state;
+        }
+        finally
+        {
+            Busy = false;
+        }
+    }
+
     public async Task OpenPurchaseAsync(CancellationToken cancellationToken = default)
     {
+        IsTrialStart = false;
+
+        LicenseState local = _licenseManager.EvaluateLocal();
+        IsTrialPurchase = local.IsTrial && local.Status is (LicenseOperationalStatus.Active
+            or LicenseOperationalStatus.GracePeriod or LicenseOperationalStatus.Expired);
+
         Busy = true;
         StatusMessage = "Učitavam cjenovnik...";
 
         try
         {
+            LicenseStorage.PendingTrialPurchase? pending = null;
+
+            if (IsTrialPurchase)
+            {
+                PaddleCustomer customer = await _licenseManager.GetTrialCustomerAsync(cancellationToken);
+                CopyCustomer(customer);
+
+                if (Customer.CountryCode == "BA")
+                {
+                    string region = Caupo.Properties.Settings.Default.Country;
+                    SelectedFiscalRegion = region is "FederacijaBiH" or "RepublikaSrpska" ? region : null;
+                }
+
+                pending = _licenseManager.GetPendingTrialPurchase();
+            }
+
             PaddleCatalogResponse catalog = await _licenseManager.GetCatalogAsync(cancellationToken);
             Currency = catalog.Currency;
             Plans.Clear();
@@ -292,6 +401,29 @@ public sealed class LicenseWizardViewModel : INotifyPropertyChanged
 
             SelectedPlan = Plans.FirstOrDefault();
             NotifyPrice();
+
+            if (pending is not null)
+            {
+                SelectedPlan = Plans.FirstOrDefault(p => p.Id == pending.PlanId);
+
+                if (SelectedPlan is null)
+                    throw new InvalidOperationException("Plan prethodno započete kupovine više nije dostupan. Kontaktirajte Caupo podršku.");
+
+                QuantityText = pending.Quantity.ToString(CultureInfo.InvariantCulture);
+                RenewalSelection = pending.Renewal == "subscription" ? 0 : 1;
+                _requestToken = pending.RequestToken;
+                _requestContent = null;
+
+                Checkout = pending.TransactionId is null ? null : new CheckoutResponse
+                {
+                    TransactionId = pending.TransactionId,
+                    CheckoutUrl = "https://caupo.app/checkout/?_ptxn=" + pending.TransactionId
+                };
+
+                Step = 3;
+                StatusMessage = "Pronađena je prethodno započeta kupovina. Nastavite kupovinu.";
+                return;
+            }
 
             if (SelectedPlan is null)
             {
@@ -310,6 +442,8 @@ public sealed class LicenseWizardViewModel : INotifyPropertyChanged
 
     public void OpenActivation()
     {
+        IsTrialStart = false;
+        IsTrialPurchase = false;
         ManualActivationNeedsRegion = false;
         SelectedFiscalRegion = null;
         StatusMessage = string.Empty;
@@ -321,25 +455,38 @@ public sealed class LicenseWizardViewModel : INotifyPropertyChanged
         StatusMessage = string.Empty;
 
         if (Step == 1 && ValidatePlan() is null)
-            Step = 2;
-        else if (Step == 2 && ValidateCustomer() is null)
+            Step = IsTrialPurchase ? 3 : 2;
+        else if (Step == 2 && !IsTrialStart && ValidateCustomer() is null)
             Step = 3;
     }
 
     public void Back()
     {
-        if (ManualActivationNeedsRegion) return;
+        if (Busy || ManualActivationNeedsRegion) return;
+
+        if (IsTrialPurchase && Step == 3 && _licenseManager.GetPendingTrialPurchase() is not null)
+        {
+            StatusMessage = "Potrebno je završiti prethodno započetu kupovinu.";
+            return;
+        }
 
         StatusMessage = string.Empty;
+
         Step = Step switch
         {
             1 => 0,
-            2 => 1,
-            3 => 2,
+            2 => IsTrialStart ? 0 : 1,
+            3 => IsTrialPurchase ? 1 : 2,
             4 => 3,
             5 => 0,
             _ => Step
         };
+
+        if (Step == 0)
+        {
+            IsTrialStart = false;
+            IsTrialPurchase = false;
+        }
     }
 
     public void ReturnToReview()
@@ -349,8 +496,14 @@ public sealed class LicenseWizardViewModel : INotifyPropertyChanged
 
     public async Task<CheckoutResponse> StartCheckoutAsync(CancellationToken cancellationToken = default)
     {
-        string? error = ValidatePlan() ?? ValidateCustomer();
-        if (error is not null) throw new InvalidOperationException(error);
+        LicenseStorage.PendingTrialPurchase? pending = IsTrialPurchase
+            ? _licenseManager.GetPendingTrialPurchase() : null;
+
+        if (pending is null)
+        {
+            string? error = ValidatePlan() ?? ValidateCustomer();
+            if (error is not null) throw new InvalidOperationException(error);
+        }
 
         if (SelectedPlan is null || !int.TryParse(QuantityText, out int quantity))
             throw new InvalidOperationException("Podaci narudžbe nisu ispravni.");
@@ -360,23 +513,44 @@ public sealed class LicenseWizardViewModel : INotifyPropertyChanged
 
         try
         {
-            string content = JsonSerializer.Serialize(new
+            if (IsTrialPurchase)
             {
-                customer = Customer,
-                plan_id = SelectedPlan.Id,
-                quantity,
-                renewal = Renewal
-            });
+                if (pending is not null)
+                {
+                    if (pending.PlanId != SelectedPlan.Id || pending.Quantity != quantity || pending.Renewal != Renewal)
+                        throw new InvalidOperationException("Potrebno je nastaviti prethodno započetu kupovinu.");
 
-            if (_requestToken is null || _requestContent != content)
-            {
-                _requestToken = LicenseApiClient.NewRequestToken();
-                _requestContent = content;
-                Checkout = null;
+                    _requestToken = pending.RequestToken;
+                }
+                else
+                {
+                    _requestToken = LicenseApiClient.NewRequestToken();
+                    Checkout = null;
+                }
+
+                Checkout = await _licenseManager.StartTrialPurchaseAsync(
+                    SelectedPlan.Id, quantity, Renewal, _requestToken, cancellationToken);
             }
+            else
+            {
+                string content = JsonSerializer.Serialize(new
+                {
+                    customer = Customer,
+                    plan_id = SelectedPlan.Id,
+                    quantity,
+                    renewal = Renewal
+                });
 
-            Checkout = await _licenseManager.StartPurchaseAsync(
-                Customer, SelectedPlan.Id, quantity, Renewal, _requestToken, cancellationToken);
+                if (_requestToken is null || _requestContent != content)
+                {
+                    _requestToken = LicenseApiClient.NewRequestToken();
+                    _requestContent = content;
+                    Checkout = null;
+                }
+
+                Checkout = await _licenseManager.StartPurchaseAsync(
+                    Customer, SelectedPlan.Id, quantity, Renewal, _requestToken, cancellationToken);
+            }
 
             Step = 4;
             StatusMessage = string.Empty;
@@ -392,7 +566,7 @@ public sealed class LicenseWizardViewModel : INotifyPropertyChanged
 
     public void ShowMultiLicenseDecision()
     {
-        if (PurchasedQuantity <= 1 || Checkout is null || _requestToken is null)
+        if (IsTrialPurchase || PurchasedQuantity <= 1 || Checkout is null || _requestToken is null)
             throw new InvalidOperationException("Kupovina više licenci nije dostupna.");
 
         StatusMessage = string.Empty;
@@ -409,6 +583,8 @@ public sealed class LicenseWizardViewModel : INotifyPropertyChanged
 
     public bool IsSingleLicensePurchase =>
         int.TryParse(QuantityText, out int quantity) && quantity == 1;
+
+    public bool ShouldAutomaticallyActivate => IsTrialPurchase || IsSingleLicensePurchase;
 
     public async Task<bool> CompleteCheckoutAsync(
         string transactionId, CancellationToken cancellationToken = default)
@@ -432,13 +608,27 @@ public sealed class LicenseWizardViewModel : INotifyPropertyChanged
                 {
                     StatusMessage = "Aktiviram licencu na ovom računaru...";
 
-                    LicenseState state = await _licenseManager.ActivateAsync(
-                        result.LicenseKey, cancellationToken);
+                    LicenseState state = await _licenseManager.ActivateAsync(result.LicenseKey, cancellationToken);
 
-                    if (!state.CanOperate)
+                    if (!state.CanOperate || state.IsTrial)
                         throw new InvalidOperationException(state.Message);
 
+                    if (IsTrialPurchase)
+                    {
+                        PaddleCustomer customer = _licenseManager.LastActivatedCustomer
+                            ?? throw new InvalidOperationException("Server nije vratio podatke kupca.");
+
+                        CopyCustomer(customer);
+                    }
+
                     SaveCustomerSettings();
+
+                    if (IsTrialPurchase)
+                        _licenseManager.ClearCompletedTrialPurchase(transactionId, _requestToken);
+
+                    Notify(nameof(CanStartTrial));
+                    Notify(nameof(HasTrialLicense));
+
                     StatusMessage = "Licenca je uspješno aktivirana.";
                     return true;
                 }
@@ -466,6 +656,7 @@ public sealed class LicenseWizardViewModel : INotifyPropertyChanged
         try
         {
             LicenseState result = await _licenseManager.ActivateManualAsync(LicenseKey, cancellationToken);
+
             if (!result.CanOperate)
             {
                 StatusMessage = result.Message;
@@ -532,6 +723,10 @@ public sealed class LicenseWizardViewModel : INotifyPropertyChanged
         {
             throw new InvalidOperationException("Server nije vratio potpune podatke kupca.");
         }
+
+        Notify(nameof(Customer));
+        Notify(nameof(CountryCode));
+        Notify(nameof(ShowBiHFiscalRegion));
     }
 
     private void SaveCustomerSettings()

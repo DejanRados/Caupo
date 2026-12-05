@@ -28,32 +28,56 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- NASLOV -->
         <StackPanel Grid.Row="0" Margin="0,0,0,20">
-            <TextBlock Text="CAUPO · LICENCIRANJE" FontSize="13" FontWeight="SemiBold"
-                       Foreground="{DynamicResource ThemeAccentBrush}"/>
+            <TextBlock Text="CAUPO · LICENCIRANJE" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource ThemeAccentBrush}"/>
             <TextBlock Text="{Binding StepTitle}" FontSize="28" FontWeight="SemiBold" Margin="0,8,0,0"/>
         </StackPanel>
 
         <Grid Grid.Row="1">
 
-            <!-- POČETAK -->
+            <!-- Welcome -->
             <StackPanel Width="500" HorizontalAlignment="Center" VerticalAlignment="Center"
                         Visibility="{Binding IsWelcome, Converter={StaticResource BoolToVisibility}}">
+
                 <TextBlock Text="Dobro došli u Caupo" FontSize="26" FontWeight="SemiBold"
                            TextAlignment="Center" Margin="0,0,0,14"/>
-                <TextBlock Text="Kupite licencu ili aktivirajte postojeću."
-                           FontSize="16" TextWrapping="Wrap" TextAlignment="Center" Margin="0,0,0,30"/>
+
+                <TextBlock FontSize="16" TextWrapping="Wrap" TextAlignment="Center" Margin="0,0,0,30">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Text" Value="Kupite licencu ili aktivirajte postojeću."/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding CanStartTrial}" Value="True">
+                                    <Setter Property="Text" Value="Kupite licencu, aktivirajte postojeću ili isprobajte Caupo besplatno tokom 14 dana."/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding HasTrialLicense}" Value="True">
+                                    <Setter Property="Text" Value="Kupite regularnu licencu za nastavak korištenja Caupa. Svi vaši poslovni podaci ostaju sačuvani."/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+
                 <Button Content="Kupi licencu" Style="{StaticResource PrimaryButtonStyle}"
                         Height="52" Margin="0,0,0,12" Click="Purchase_Click" IsEnabled="{Binding NotBusy}"/>
+
                 <Button Content="Aktiviraj licencu" Style="{StaticResource SecondaryButtonStyle}"
                         Height="52" Click="Activation_Click" IsEnabled="{Binding NotBusy}"/>
+
+                <StackPanel Margin="0,24,0,0" Visibility="{Binding CanStartTrial, Converter={StaticResource BoolToVisibility}}">
+                    <Button Content="Pokreni probnu verziju" Style="{StaticResource SecondaryButtonStyle}"
+                            Height="52" Click="Trial_Click" IsEnabled="{Binding NotBusy}"/>
+
+                    <TextBlock Text="14 dana besplatnog korištenja, bez obaveze kupovine."
+                               FontSize="14" TextWrapping="Wrap" TextAlignment="Center" Margin="0,12,0,0"
+                               Foreground="{DynamicResource ThemeMutedForegroundBrush}"/>
+                </StackPanel>
             </StackPanel>
 
-            <!-- IZBOR LICENCE -->
+            <!-- License selection -->
             <ScrollViewer Visibility="{Binding IsPlans, Converter={StaticResource BoolToVisibility}}"
                           VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <Grid Width="900" HorizontalAlignment="Center" Margin="0,15,0,20">
+                <Grid Width="900" HorizontalAlignment="Center" Margin="0,15,0,20" IsEnabled="{Binding NotBusy}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="70"/>
                         <ColumnDefinition Width="760"/>
@@ -76,16 +100,14 @@
                             <ComboBoxItem Content="Bez pretplate"/>
                         </ComboBox>
 
-                        <TextBlock Text="{Binding RenewalDescription}" FontSize="14"
-                                   TextWrapping="Wrap" Height="50" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource ThemeMutedForegroundBrush}" Margin="0,10,0,18"/>
+                        <TextBlock Text="{Binding RenewalDescription}" FontSize="14" TextWrapping="Wrap" Height="50"
+                                   VerticalAlignment="Center" Foreground="{DynamicResource ThemeMutedForegroundBrush}" Margin="0,10,0,18"/>
 
                         <Border Background="{DynamicResource ThemeControlBrush}" CornerRadius="9" Padding="20">
                             <StackPanel>
                                 <TextBlock Text="Ukupna cijena odabranog perioda" FontSize="14"
                                            Foreground="{DynamicResource ThemeMutedForegroundBrush}"/>
-                                <TextBlock Text="{Binding PriceDescription}" FontSize="23"
-                                           FontWeight="SemiBold" Margin="0,9,0,0"/>
+                                <TextBlock Text="{Binding PriceDescription}" FontSize="23" FontWeight="SemiBold" Margin="0,9,0,0"/>
                             </StackPanel>
                         </Border>
 
@@ -99,13 +121,22 @@
                 </Grid>
             </ScrollViewer>
 
-            <!-- PODACI KUPCA -->
+            <!-- Customer details -->
             <ScrollViewer Visibility="{Binding IsCustomer, Converter={StaticResource BoolToVisibility}}"
                           VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Width="900" HorizontalAlignment="Center" Margin="0,8,0,20">
+                <StackPanel Width="900" HorizontalAlignment="Center" Margin="0,8,0,20" IsEnabled="{Binding NotBusy}">
                     <TextBlock Text="Podaci firme" FontSize="21" FontWeight="SemiBold" Margin="0,0,0,6"/>
                     <TextBlock Text="Sva polja su obavezna." FontSize="14" Margin="0,0,0,22"
                                Foreground="{DynamicResource ThemeMutedForegroundBrush}"/>
+
+                    <Border Background="{DynamicResource ThemeControlBrush}" CornerRadius="9" Padding="16" Margin="0,0,0,22"
+                            Visibility="{Binding IsTrialStart, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel>
+                            <TextBlock Text="Probna verzija – 14 dana" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                            <TextBlock Text="Isprobajte sve funkcionalnosti Caupa besplatno tokom 14 dana, uz ograničenje od 5 računa dnevno i najviše 3 stavke po računu. Nije potreban unos podataka za plaćanje. Kupovinom licence uklanjaju se sva ograničenja probne verzije."
+               FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource ThemeMutedForegroundBrush}"/>
+                        </StackPanel>
+                    </Border>
 
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -125,50 +156,42 @@
 
                         <StackPanel Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="3" Margin="0,0,0,19">
                             <TextBlock Text="Naziv firme" Style="{StaticResource WizardLabel}"/>
-                            <TextBox Style="{StaticResource WizardInput}"
-                                     Text="{Binding Customer.CompanyName, UpdateSourceTrigger=PropertyChanged}"/>
+                            <TextBox Style="{StaticResource WizardInput}" Text="{Binding Customer.CompanyName, UpdateSourceTrigger=PropertyChanged}"/>
                         </StackPanel>
 
                         <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3" Margin="0,0,0,19">
                             <TextBlock Text="Ime i prezime kontakt osobe" Style="{StaticResource WizardLabel}"/>
-                            <TextBox Style="{StaticResource WizardInput}"
-                                     Text="{Binding Customer.ContactName, UpdateSourceTrigger=PropertyChanged}"/>
+                            <TextBox Style="{StaticResource WizardInput}" Text="{Binding Customer.ContactName, UpdateSourceTrigger=PropertyChanged}"/>
                         </StackPanel>
 
                         <StackPanel Grid.Row="2" Grid.Column="0" Margin="0,0,0,19">
                             <TextBlock Text="E-mail" Style="{StaticResource WizardLabel}"/>
-                            <TextBox Style="{StaticResource WizardInput}"
-                                     Text="{Binding Customer.Email, UpdateSourceTrigger=PropertyChanged}"/>
+                            <TextBox Style="{StaticResource WizardInput}" Text="{Binding Customer.Email, UpdateSourceTrigger=PropertyChanged}"/>
                         </StackPanel>
 
                         <StackPanel Grid.Row="2" Grid.Column="2" Margin="0,0,0,19">
                             <TextBlock Text="Telefon" Style="{StaticResource WizardLabel}"/>
-                            <TextBox Style="{StaticResource WizardInput}"
-                                     Text="{Binding Customer.Phone, UpdateSourceTrigger=PropertyChanged}"/>
+                            <TextBox Style="{StaticResource WizardInput}" Text="{Binding Customer.Phone, UpdateSourceTrigger=PropertyChanged}"/>
                         </StackPanel>
 
                         <StackPanel Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="3" Margin="0,0,0,19">
                             <TextBlock Text="Adresa" Style="{StaticResource WizardLabel}"/>
-                            <TextBox Style="{StaticResource WizardInput}"
-                                     Text="{Binding Customer.Address, UpdateSourceTrigger=PropertyChanged}"/>
+                            <TextBox Style="{StaticResource WizardInput}" Text="{Binding Customer.Address, UpdateSourceTrigger=PropertyChanged}"/>
                         </StackPanel>
 
                         <StackPanel Grid.Row="4" Grid.Column="0" Margin="0,0,0,19">
                             <TextBlock Text="Grad / mjesto" Style="{StaticResource WizardLabel}"/>
-                            <TextBox Style="{StaticResource WizardInput}"
-                                     Text="{Binding Customer.City, UpdateSourceTrigger=PropertyChanged}"/>
+                            <TextBox Style="{StaticResource WizardInput}" Text="{Binding Customer.City, UpdateSourceTrigger=PropertyChanged}"/>
                         </StackPanel>
 
                         <StackPanel Grid.Row="4" Grid.Column="2" Margin="0,0,0,19">
                             <TextBlock Text="Poštanski broj" Style="{StaticResource WizardLabel}"/>
-                            <TextBox Style="{StaticResource WizardInput}"
-                                     Text="{Binding Customer.PostalCode, UpdateSourceTrigger=PropertyChanged}"/>
+                            <TextBox Style="{StaticResource WizardInput}" Text="{Binding Customer.PostalCode, UpdateSourceTrigger=PropertyChanged}"/>
                         </StackPanel>
 
                         <StackPanel Grid.Row="5" Grid.Column="0" Margin="0,0,0,19">
                             <TextBlock Text="Država" Style="{StaticResource WizardLabel}"/>
-                            <ComboBox SelectedValue="{Binding CountryCode, Mode=TwoWay}"
-                                      SelectedValuePath="Tag" Height="44" FontSize="16">
+                            <ComboBox SelectedValue="{Binding CountryCode, Mode=TwoWay}" SelectedValuePath="Tag" Height="44" FontSize="16">
                                 <ComboBoxItem Content="Odaberite državu" Tag="" IsEnabled="False"/>
                                 <ComboBoxItem Content="Bosna i Hercegovina" Tag="BA"/>
                                 <ComboBoxItem Content="Hrvatska" Tag="HR"/>
@@ -178,15 +201,13 @@
 
                         <StackPanel Grid.Row="5" Grid.Column="2" Margin="0,0,0,19">
                             <TextBlock Text="Poreski broj / JIB / OIB / PIB" Style="{StaticResource WizardLabel}"/>
-                            <TextBox Style="{StaticResource WizardInput}"
-                                     Text="{Binding Customer.TaxNumber, UpdateSourceTrigger=PropertyChanged}"/>
+                            <TextBox Style="{StaticResource WizardInput}" Text="{Binding Customer.TaxNumber, UpdateSourceTrigger=PropertyChanged}"/>
                         </StackPanel>
 
                         <StackPanel Grid.Row="6" Grid.Column="0" Grid.ColumnSpan="3" Margin="0,0,0,10"
                                     Visibility="{Binding ShowBiHFiscalRegion, Converter={StaticResource BoolToVisibility}}">
                             <TextBlock Text="Entitet / fiskalna regija" Style="{StaticResource WizardLabel}"/>
-                            <ComboBox SelectedValue="{Binding SelectedFiscalRegion, Mode=TwoWay}"
-                                      SelectedValuePath="Tag" Height="44" FontSize="16">
+                            <ComboBox SelectedValue="{Binding SelectedFiscalRegion, Mode=TwoWay}" SelectedValuePath="Tag" Height="44" FontSize="16">
                                 <ComboBoxItem Content="Federacija Bosne i Hercegovine" Tag="FederacijaBiH"/>
                                 <ComboBoxItem Content="Republika Srpska" Tag="RepublikaSrpska"/>
                             </ComboBox>
@@ -196,17 +217,26 @@
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
                         <Button Content="Nazad" Style="{StaticResource SecondaryButtonStyle}"
                                 Width="135" Height="46" Margin="0,0,12,0" Click="Back_Click"/>
-                        <Button Content="Dalje" Style="{StaticResource PrimaryButtonStyle}"
-                                Width="155" Height="46" Click="Next_Click"/>
+                        <Button Content="{Binding CustomerNextButtonText}" Height="46" Click="Next_Click">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
+                                    <Setter Property="Width" Value="155"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsTrialStart}" Value="True">
+                                            <Setter Property="Width" Value="240"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- PREGLED NARUDŽBE -->
+            <!-- Order review -->
             <StackPanel Width="760" HorizontalAlignment="Center" VerticalAlignment="Center"
                         Visibility="{Binding IsReview, Converter={StaticResource BoolToVisibility}}">
-                <TextBlock Text="Provjerite podatke prije plaćanja" FontSize="22"
-                           FontWeight="SemiBold" Margin="0,0,0,28"/>
+                <TextBlock Text="Provjerite podatke prije plaćanja" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,28"/>
                 <TextBlock Text="{Binding SelectedPlanDescription}" FontSize="19" Margin="0,0,0,14"/>
                 <TextBlock Text="{Binding Customer.CompanyName}" FontSize="17" Margin="0,0,0,8"/>
                 <TextBlock Text="{Binding Customer.Email}" FontSize="16" Margin="0,0,0,24"/>
@@ -218,23 +248,27 @@
                 <TextBlock Text="{Binding RenewalDescription}" TextWrapping="Wrap" FontSize="14"
                            Foreground="{DynamicResource ThemeMutedForegroundBrush}" Margin="0,18,0,0"/>
 
+                <TextBlock Text="Nakon potvrde plaćanja regularna licenca automatski će se aktivirati na ovom računaru. Svi poslovni podaci i postavke ostaju sačuvani."
+                           TextWrapping="Wrap" FontSize="14" Margin="0,16,0,0"
+                           Foreground="{DynamicResource ThemeMutedForegroundBrush}"
+                           Visibility="{Binding IsTrialPurchase, Converter={StaticResource BoolToVisibility}}"/>
+
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,30,0,0">
                     <Button Content="Nazad" Style="{StaticResource SecondaryButtonStyle}"
-                            Width="135" Height="46" Margin="0,0,12,0" Click="Back_Click"/>
+                            Width="135" Height="46" Margin="0,0,12,0" Click="Back_Click" IsEnabled="{Binding NotBusy}"/>
                     <Button Content="Nastavi na plaćanje" Style="{StaticResource PrimaryButtonStyle}"
                             Width="210" Height="46" Click="Checkout_Click" IsEnabled="{Binding NotBusy}"/>
                 </StackPanel>
             </StackPanel>
 
-            <!-- PADDLE CHECKOUT -->
+            <!-- Paddle checkout -->
             <Grid Visibility="{Binding IsCheckout, Converter={StaticResource BoolToVisibility}}">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="*"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-                <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto"
-                              HorizontalScrollBarVisibility="Disabled">
+                <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <Border Width="600" HorizontalAlignment="Center" VerticalAlignment="Top"
                             Margin="0,8,0,12" Padding="20" CornerRadius="12"
                             BorderThickness="1" BorderBrush="{DynamicResource ThemeAccentBrush}">
@@ -247,17 +281,15 @@
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <Button Grid.Column="0" Content="Nazad na pregled"
-                            Style="{StaticResource SecondaryButtonStyle}"
-                            Width="180" Height="44" Click="CheckoutBack_Click"/>
+                    <Button Grid.Column="0" Content="Nazad na pregled" Style="{StaticResource SecondaryButtonStyle}"
+                            Width="180" Height="44" Click="CheckoutBack_Click" IsEnabled="{Binding NotBusy}"/>
                     <TextBlock Grid.Column="1" Text="Plaćanje obrađuje Paddle. Licencu izdaje Caupo server."
-                               VerticalAlignment="Center" TextAlignment="Right" TextWrapping="Wrap"
-                               Margin="18,0,0,0" FontSize="13"
-                               Foreground="{DynamicResource ThemeMutedForegroundBrush}"/>
+                               VerticalAlignment="Center" TextAlignment="Right" TextWrapping="Wrap" Margin="18,0,0,0"
+                               FontSize="13" Foreground="{DynamicResource ThemeMutedForegroundBrush}"/>
                 </Grid>
             </Grid>
 
-            <!-- ODABIR NAKON KUPOVINE VIŠE LICENCI -->
+            <!-- Multi-license activation decision -->
             <StackPanel Width="680" HorizontalAlignment="Center" VerticalAlignment="Center"
                         Visibility="{Binding IsMultiLicenseDecision, Converter={StaticResource BoolToVisibility}}">
                 <TextBlock Text="Kupovina je prihvaćena" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,18"/>
@@ -267,30 +299,26 @@
                            FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,28"/>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button Content="Ne, kasnije" Style="{StaticResource SecondaryButtonStyle}"
-                            Width="155" Height="46" Margin="0,0,12,0"
-                            Click="MultiLicenseNo_Click" IsEnabled="{Binding NotBusy}"/>
+                            Width="155" Height="46" Margin="0,0,12,0" Click="MultiLicenseNo_Click" IsEnabled="{Binding NotBusy}"/>
                     <Button Content="Da, aktiviraj" Style="{StaticResource PrimaryButtonStyle}"
-                            Width="155" Height="46"
-                            Click="MultiLicenseYes_Click" IsEnabled="{Binding NotBusy}"/>
+                            Width="155" Height="46" Click="MultiLicenseYes_Click" IsEnabled="{Binding NotBusy}"/>
                 </StackPanel>
             </StackPanel>
 
-            <!-- RUČNA AKTIVACIJA -->
+            <!-- Manual activation -->
             <StackPanel Width="600" HorizontalAlignment="Center" VerticalAlignment="Center"
                         Visibility="{Binding IsActivation, Converter={StaticResource BoolToVisibility}}">
-                <TextBlock Text="Unesite licencni ključ" FontSize="19" FontWeight="SemiBold"
-                           Margin="0,0,0,16"/>
+                <TextBlock Text="Unesite licencni ključ" FontSize="19" FontWeight="SemiBold" Margin="0,0,0,16"/>
 
-                <TextBox Style="{StaticResource WizardInput}"
-                         Text="{Binding LicenseKey, UpdateSourceTrigger=PropertyChanged}"
+                <TextBox Style="{StaticResource WizardInput}" Text="{Binding LicenseKey, UpdateSourceTrigger=PropertyChanged}"
                          IsEnabled="{Binding NotBusy}" Margin="0,0,0,22"/>
 
                 <StackPanel Visibility="{Binding ManualActivationNeedsRegion, Converter={StaticResource BoolToVisibility}}"
                             Margin="0,0,0,22">
                     <TextBlock Text="Licenca je potvrđena. Odaberite fiskalnu regiju:"
                                TextWrapping="Wrap" FontSize="15" Margin="0,0,0,14"/>
-                    <ComboBox SelectedValue="{Binding SelectedFiscalRegion, Mode=TwoWay}"
-                              SelectedValuePath="Tag" Height="44" FontSize="16">
+                    <ComboBox SelectedValue="{Binding SelectedFiscalRegion, Mode=TwoWay}" SelectedValuePath="Tag"
+                              Height="44" FontSize="16" IsEnabled="{Binding NotBusy}">
                         <ComboBoxItem Content="Federacija Bosne i Hercegovine" Tag="FederacijaBiH"/>
                         <ComboBoxItem Content="Republika Srpska" Tag="RepublikaSrpska"/>
                     </ComboBox>
@@ -298,11 +326,9 @@
 
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button Content="Nazad" Style="{StaticResource SecondaryButtonStyle}"
-                            Width="135" Height="46" Margin="0,0,12,0" Click="Back_Click"/>
-                    <Button Content="{Binding ActivationButtonText}"
-                            Style="{StaticResource PrimaryButtonStyle}"
-                            Width="155" Height="46" Click="ActivateLicense_Click"
-                            IsEnabled="{Binding NotBusy}"/>
+                            Width="135" Height="46" Margin="0,0,12,0" Click="Back_Click" IsEnabled="{Binding NotBusy}"/>
+                    <Button Content="{Binding ActivationButtonText}" Style="{StaticResource PrimaryButtonStyle}"
+                            Width="155" Height="46" Click="ActivateLicense_Click" IsEnabled="{Binding NotBusy}"/>
                 </StackPanel>
             </StackPanel>
         </Grid>

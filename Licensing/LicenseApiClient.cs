@@ -86,6 +86,93 @@ public sealed class LicenseApiClient : IDisposable
         return result;
     }
 
+    public Task<LicenseClaimResponse> StartTrialAsync(
+        LicenseDeviceIdentity device, PaddleCustomer customer, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(device);
+        ArgumentNullException.ThrowIfNull(customer);
+
+        PaddleCustomer normalized = NormalizeTrialCustomer(customer);
+        string deviceName = Environment.MachineName;
+        long timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        string nonce = NewRequestToken();
+
+        var request = new
+        {
+            customer = normalized,
+            fingerprint_sha256 = device.FingerprintSha256,
+            device_public_key = device.PublicKey,
+            device_name = deviceName,
+            timestamp,
+            nonce,
+            device_signature = device.SignTrial(normalized, deviceName, timestamp, nonce)
+        };
+
+        return PostAsync<LicenseClaimResponse>("trial.php", request, cancellationToken);
+    }
+
+    private static PaddleCustomer NormalizeTrialCustomer(PaddleCustomer customer)
+    {
+        static string Normalize(string? value, string field)
+        {
+            string result = (value ?? string.Empty).Trim(' ', '\t', '\n', '\r', '\0', '\v');
+
+            if (string.IsNullOrWhiteSpace(result) || Regex.IsMatch(result, @"[\x00-\x1F\x7F]"))
+                throw new ArgumentException($"Neispravno polje: {field}.");
+
+            return result;
+        }
+
+        string taxNumber = Normalize(customer.TaxNumber, "Poreski broj");
+        taxNumber = Regex.Replace(taxNumber, @"[\s.-]+", string.Empty);
+
+        if (!Regex.IsMatch(taxNumber, @"\A[A-Za-z0-9]{1,60}\z"))
+            throw new ArgumentException("Poreski broj nije ispravan.");
+
+        string countryCode = Normalize(customer.CountryCode, "Država").ToUpperInvariant();
+
+        if (countryCode is not ("BA" or "HR" or "RS"))
+            throw new ArgumentException("Odabrana država nije podržana.");
+
+        return new PaddleCustomer
+        {
+            CompanyName = Normalize(customer.CompanyName, "Naziv firme"),
+            ContactName = Normalize(customer.ContactName, "Kontakt osoba"),
+            Email = Normalize(customer.Email, "E-mail"),
+            Phone = Normalize(customer.Phone, "Telefon"),
+            Address = Normalize(customer.Address, "Adresa"),
+            City = Normalize(customer.City, "Mjesto"),
+            PostalCode = Normalize(customer.PostalCode, "Poštanski broj"),
+            CountryCode = countryCode,
+            TaxNumber = taxNumber.ToUpperInvariant()
+        };
+    }
+
+    public async Task<CheckoutResponse> StartTrialPurchaseAsync(
+        LicenseDeviceIdentity device, string deviceId, int planId, int quantity,
+        string renewal, string requestToken, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(device);
+        ValidateRegisteredRequest(deviceId, requestToken, planId);
+
+        if (quantity is < 1 or > 10 || renewal is not ("subscription" or "one_time"))
+            throw new ArgumentException("Neispravna kupovina.");
+
+        const string operation = "new_purchase";
+        var purchase = new { request_token = requestToken, plan_id = planId, quantity, renewal };
+
+        CheckoutResponse result = await StartRegisteredCheckoutAsync(device, deviceId, operation, purchase, cancellationToken);
+
+        if (!Uri.TryCreate(result.CheckoutUrl, UriKind.Absolute, out Uri? url)
+            || url.Scheme != Uri.UriSchemeHttps
+            || !string.Equals(url.Host, "caupo.app", StringComparison.OrdinalIgnoreCase)
+            || url.AbsolutePath.TrimEnd('/') != "/checkout"
+            || !url.Query.Contains("_ptxn=" + result.TransactionId, StringComparison.Ordinal))
+            throw new InvalidOperationException("Server nije vratio ispravnu Paddle transakciju.");
+
+        return result;
+    }
+
     public Task<WpfLicenseResult> GetWpfLicenseAsync(
         string transactionId, string requestToken, CancellationToken cancellationToken = default)
     {
@@ -334,7 +421,11 @@ public sealed class LicenseApiClient : IDisposable
             device_signature = device.SignRegisteredRequest(operation, deviceId, timestamp, nonce, hash)
         };
 
-        CheckoutResponse response = await PostAsync<CheckoutResponse>("paddle-registered-checkout.php", request, cancellationToken);
+        string endpoint = operation == "new_purchase"
+            ? "paddle-start-checkout.php"
+            : "paddle-registered-checkout.php";
+
+        CheckoutResponse response = await PostAsync<CheckoutResponse>(endpoint, request, cancellationToken);
 
         if (!Regex.IsMatch(response.TransactionId ?? "", @"\Atxn_[a-z0-9]{26}\z"))
             throw new InvalidOperationException("Server nije vratio ispravnu Paddle transakciju.");

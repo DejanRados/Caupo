@@ -1,9 +1,9 @@
-﻿
-using System;
+﻿using System;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace Caupo.Licensing;
 
@@ -27,6 +27,16 @@ public sealed class LicenseStorage
         public string DeviceId { get; set; } = string.Empty;
         public string PublicKey { get; set; } = string.Empty;
         public DateTimeOffset LastCheckedUtc { get; set; }
+    }
+
+    public sealed class PendingTrialPurchase
+    {
+        public string LicenseId { get; set; } = string.Empty;
+        public string RequestToken { get; set; } = string.Empty;
+        public int PlanId { get; set; }
+        public int Quantity { get; set; }
+        public string Renewal { get; set; } = string.Empty;
+        public string? TransactionId { get; set; }
     }
 
     public void SaveBoundLicense(
@@ -66,6 +76,44 @@ public sealed class LicenseStorage
 
         stored.LastCheckedUtc = utcNow;
         Save("license.dat", JsonSerializer.Serialize(stored));
+    }
+
+    public void SavePendingTrialPurchase(PendingTrialPurchase purchase)
+    {
+        ArgumentNullException.ThrowIfNull(purchase);
+        ValidatePendingTrialPurchase(purchase);
+
+        Save("trial-purchase.dat", JsonSerializer.Serialize(purchase));
+    }
+
+    public PendingTrialPurchase? LoadPendingTrialPurchase()
+    {
+        string? json = Load("trial-purchase.dat");
+
+        if (json is null)
+            return null;
+
+        PendingTrialPurchase purchase = JsonSerializer.Deserialize<PendingTrialPurchase>(json)
+            ?? throw new InvalidDataException("Podaci započete kupovine nisu ispravni.");
+
+        ValidatePendingTrialPurchase(purchase);
+        return purchase;
+    }
+
+    public void ClearPendingTrialPurchase()
+    {
+        File.Delete(Path.Combine(_directory, "trial-purchase.dat"));
+    }
+
+    private static void ValidatePendingTrialPurchase(PendingTrialPurchase purchase)
+    {
+        if (!Guid.TryParseExact(purchase.LicenseId, "D", out _)
+            || !Regex.IsMatch(purchase.RequestToken ?? string.Empty, @"\A[a-f0-9]{32}\z")
+            || purchase.PlanId < 1 || purchase.Quantity is < 1 or > 10
+            || purchase.Renewal is not ("subscription" or "one_time")
+            || (purchase.TransactionId is not null
+                && !Regex.IsMatch(purchase.TransactionId, @"\Atxn_[a-z0-9]{26}\z")))
+            throw new InvalidDataException("Podaci započete kupovine nisu ispravni.");
     }
 
     private void Save(string filename, string value)
