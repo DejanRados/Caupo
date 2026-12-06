@@ -1,4 +1,5 @@
-﻿using Caupo.Licensing.Models;
+﻿using Caupo.Services;
+using Caupo.Licensing.Models;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -63,12 +64,20 @@ public sealed class LicenseManager : IDisposable
                     return State = LicenseState.NotActivated();
 
                 if (!string.Equals(stored.PublicKey, _device.PublicKey, StringComparison.Ordinal))
-                    return State = new LicenseState(LicenseOperationalStatus.Invalid, "Identitet instalacije se promijenio.");
+                {
+                    AuditLogService.WriteTechnical("[LICENSING] Javni ključ instalacije ne odgovara sačuvanoj licenci.");
+                    return State = new LicenseState(LicenseOperationalStatus.Invalid,
+                        "Licenca više ne odgovara ovoj instalaciji Caupa. Kontaktirajte Caupo podršku.");
+                }
 
                 DateTimeOffset now = DateTimeOffset.UtcNow;
 
                 if (now < stored.LastCheckedUtc.AddMinutes(-5))
-                    return State = new LicenseState(LicenseOperationalStatus.ClockError, "Windows sat je vraćen unazad. Provjerite vrijeme.");
+                {
+                    AuditLogService.WriteTechnical($"[LICENSING] ClockError: UtcNow={now:O}, LastCheckedUtc={stored.LastCheckedUtc:O}");
+                    return State = new LicenseState(LicenseOperationalStatus.ClockError,
+                        "Datum i vrijeme računara nisu ispravni. Podesite tačan datum i vrijeme, a zatim ponovo pokrenite Caupo.");
+                }
 
                 LicenseState validated = _validator.Validate(stored.Token, stored.DeviceId, _device.FingerprintSha256, now);
 
@@ -80,11 +89,15 @@ public sealed class LicenseManager : IDisposable
                     LicenseState? confirmed = _validator.ValidateStoredStatus(stored.StatusToken, validated, now);
 
                     if (confirmed is null)
+                    {
+                        AuditLogService.WriteTechnical("[LICENSING] Validacija sačuvane potvrde statusa licence nije uspjela.");
+
                         return State = validated with
                         {
                             Status = LicenseOperationalStatus.Invalid,
-                            Message = "Sačuvana potvrda statusa licence nije ispravna."
+                            Message = "Nije moguće provjeriti licencu. Povežite računar na internet i ponovo pokrenite Caupo."
                         };
+                    }
 
                     validated = confirmed;
                 }
@@ -96,7 +109,10 @@ public sealed class LicenseManager : IDisposable
             }
             catch (Exception ex) when (ex is CryptographicException or IOException or UnauthorizedAccessException or JsonException)
             {
-                return State = new LicenseState(LicenseOperationalStatus.Invalid, "Lokalni podaci licence nisu dostupni ili su neispravni.");
+                AuditLogService.WriteTechnical("[LICENSING] Greška pri učitavanju lokalne licence.", ex);
+
+                return State = new LicenseState(LicenseOperationalStatus.Invalid,
+                    "Nije moguće učitati licencu. Kontaktirajte Caupo podršku.");
             }
         }
     }
@@ -141,14 +157,17 @@ public sealed class LicenseManager : IDisposable
 
                 if (confirmed is null)
                 {
-                    Debug.WriteLine("[LICENSING] Digitalna provjera statusa licence nije uspjela.");
+                    AuditLogService.WriteTechnical("[LICENSING] Digitalna provjera statusa licence nije uspjela.");
                     return EvaluateLocal();
                 }
 
                 if (!string.Equals(response.Status, confirmed.Value.Status, StringComparison.Ordinal)
                     || !string.Equals(response.LicenseId, identity.LicenseId, StringComparison.Ordinal)
                     || !string.Equals(response.DeviceId, identity.DeviceId, StringComparison.Ordinal))
+                {
+                    AuditLogService.WriteTechnical("[LICENSING] Podaci serverskog odgovora ne odgovaraju potpisanoj potvrdi statusa.");
                     return EvaluateLocal();
+                }
 
                 lock (LicenseStorage.BoundLicenseSync)
                 {
@@ -169,7 +188,10 @@ public sealed class LicenseManager : IDisposable
 
                         if (verified.Status is not (LicenseOperationalStatus.Active or LicenseOperationalStatus.GracePeriod or LicenseOperationalStatus.Expired)
                             || verified.LicenseId != identity.LicenseId || verified.DeviceId != identity.DeviceId)
+                        {
+                            AuditLogService.WriteTechnical("[LICENSING] Obnovljeni licencni token nije prošao validaciju.");
                             return EvaluateLocal();
+                        }
 
                         DateTimeOffset lastChecked = now > current.LastCheckedUtc ? now : current.LastCheckedUtc;
 
@@ -184,12 +206,12 @@ public sealed class LicenseManager : IDisposable
                         }
                         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or JsonException)
                         {
-                            Debug.WriteLine($"[LICENSING] Greška pohrane potvrđenog statusa licence: {ex.Message}");
+                            AuditLogService.WriteTechnical("[LICENSING] Greška pohrane potvrđenog statusa licence.", ex);
 
                             return State = identity with
                             {
                                 Status = LicenseOperationalStatus.Invalid,
-                                Message = "Potvrđeni status licence nije moguće sačuvati. Provjerite lokalnu pohranu."
+                                Message = "Nije moguće sačuvati podatke o licenci. Kontaktirajte Caupo podršku."
                             };
                         }
                     }
@@ -201,7 +223,7 @@ public sealed class LicenseManager : IDisposable
                 or CryptographicException or UnauthorizedAccessException or InvalidOperationException
                 || ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
             {
-                Debug.WriteLine($"[LICENSING] Provjera licence: {ex.Message}");
+                AuditLogService.WriteTechnical("[LICENSING] Provjera licence.", ex);
                 return EvaluateLocal();
             }
         }
@@ -228,7 +250,7 @@ public sealed class LicenseManager : IDisposable
             LicenseState local = EvaluateLocal();
 
             if (local.Status != LicenseOperationalStatus.NotActivated)
-                throw new InvalidOperationException("Probnu verziju moguće je pokrenuti samo na neaktiviranoj instalaciji Caupa.");
+                throw new InvalidOperationException("Na ovom računaru već postoji licenca za Caupo.");
 
             LastActivatedCustomer = null;
 
@@ -237,14 +259,24 @@ public sealed class LicenseManager : IDisposable
             if (response.Status != "active" || string.IsNullOrWhiteSpace(response.Token)
                 || string.IsNullOrWhiteSpace(response.LicenseId) || string.IsNullOrWhiteSpace(response.DeviceId)
                 || response.Customer is null)
-                return State = new LicenseState(LicenseOperationalStatus.Invalid, "Server nije odobrio aktivaciju probne licence.");
+            {
+                AuditLogService.WriteTechnical("[LICENSING] Server nije odobrio aktivaciju probne licence.");
+
+                return State = new LicenseState(LicenseOperationalStatus.Invalid,
+                    "Probnu verziju nije moguće aktivirati.");
+            }
 
             DateTimeOffset now = DateTimeOffset.UtcNow;
             LicenseState verified = _validator.Validate(response.Token, response.DeviceId, _device.FingerprintSha256, now);
 
             if (verified.Status != LicenseOperationalStatus.Active || !verified.IsTrial
                 || verified.LicenseId != response.LicenseId || verified.DeviceId != response.DeviceId)
-                return State = new LicenseState(LicenseOperationalStatus.Invalid, "Digitalna provjera probne licence nije uspjela.");
+            {
+                AuditLogService.WriteTechnical($"[LICENSING] Digitalna provjera probne licence nije uspjela. Status={verified.Status}");
+
+                return State = new LicenseState(LicenseOperationalStatus.Invalid,
+                    "Aktivacija probne verzije nije uspjela. Kontaktirajte Caupo podršku.");
+            }
 
             _storage.SaveBoundLicense(response.Token, response.DeviceId, _device.PublicKey, now);
 
@@ -268,7 +300,7 @@ public sealed class LicenseManager : IDisposable
             CustomerLicensesResponse overview = await LoadCustomerLicensesAsync(local, null, cancellationToken);
 
             return overview.Customer
-                ?? throw new InvalidOperationException("Server nije vratio podatke kupca.");
+                ?? throw new InvalidOperationException("Nije moguće učitati podatke o vašoj firmi.");
         }
         finally
         {
@@ -284,7 +316,7 @@ public sealed class LicenseManager : IDisposable
         LicenseStorage.PendingTrialPurchase? purchase = _storage.LoadPendingTrialPurchase();
 
         if (purchase is not null && !string.Equals(purchase.LicenseId, local.LicenseId, StringComparison.Ordinal))
-            throw new InvalidOperationException("Započeta kupovina pripada drugoj probnoj licenci.");
+            throw new InvalidOperationException("Ova kupovina ne pripada vašoj trenutnoj licenci. Kontaktirajte Caupo podršku.");
 
         return purchase;
     }
@@ -303,11 +335,11 @@ public sealed class LicenseManager : IDisposable
             if (purchase is not null)
             {
                 if (purchase.LicenseId != local.LicenseId)
-                    throw new InvalidOperationException("Započeta kupovina pripada drugoj probnoj licenci.");
+                    throw new InvalidOperationException("Ova kupovina ne pripada vašoj trenutnoj licenci. Kontaktirajte Caupo podršku.");
 
                 if (purchase.RequestToken != requestToken || purchase.PlanId != planId
                     || purchase.Quantity != quantity || purchase.Renewal != renewal)
-                    throw new InvalidOperationException("Postoji započeta kupovina. Potrebno je nastaviti prethodnu kupovinu.");
+                    throw new InvalidOperationException("Već ste započeli kupovinu. Prvo završite tu kupovinu.");
             }
             else
             {
@@ -333,7 +365,7 @@ public sealed class LicenseManager : IDisposable
                     if (overview.Order?.OrderType == "new_purchase" && overview.Order.Status == "canceled")
                     {
                         _storage.ClearPendingTrialPurchase();
-                        throw new InvalidOperationException("Prethodna Paddle transakcija je otkazana. Pokrenite novu kupovinu.");
+                        throw new InvalidOperationException("Prethodna kupovina je otkazana. Pokrenite novu kupovinu.");
                     }
                 }
 
@@ -342,7 +374,12 @@ public sealed class LicenseManager : IDisposable
                     purchase.Renewal, purchase.RequestToken, cancellationToken);
 
                 if (purchase.TransactionId is not null && purchase.TransactionId != result.TransactionId)
-                    throw new InvalidOperationException("Server je vratio drugu transakciju za započetu kupovinu.");
+                {
+                    AuditLogService.WriteTechnical("[LICENSING] Server je vratio drugu transakciju za započetu kupovinu.");
+
+                    throw new InvalidOperationException(
+                        "Nije moguće nastaviti započetu kupovinu. Kontaktirajte Caupo podršku.");
+                }
 
                 purchase.TransactionId = result.TransactionId;
                 _storage.SavePendingTrialPurchase(purchase);
@@ -369,7 +406,7 @@ public sealed class LicenseManager : IDisposable
         LicenseState local = EvaluateLocal();
 
         if (!local.CanOperate || local.IsTrial)
-            throw new InvalidOperationException("Regularna licenca još nije aktivirana.");
+            throw new InvalidOperationException("Vaša nova licenca još nije aktivirana.");
 
         try
         {
@@ -380,7 +417,7 @@ public sealed class LicenseManager : IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or JsonException)
         {
-            Debug.WriteLine($"[LICENSING] Pending trial purchase cleanup: {ex.Message}");
+            AuditLogService.WriteTechnical("[LICENSING] Greška pri uklanjanju završene Trial kupovine.", ex);
         }
     }
 
@@ -391,7 +428,7 @@ public sealed class LicenseManager : IDisposable
         if (!local.IsTrial || local.Status is not (LicenseOperationalStatus.Active
             or LicenseOperationalStatus.GracePeriod or LicenseOperationalStatus.Expired)
             || string.IsNullOrWhiteSpace(local.LicenseId) || string.IsNullOrWhiteSpace(local.DeviceId))
-            throw new InvalidOperationException("Potrebna je ispravna probna licenca ovog računara.");
+            throw new InvalidOperationException("Za ovu radnju potrebna je probna licenca ovog računara.");
 
         return local;
     }
@@ -414,7 +451,7 @@ public sealed class LicenseManager : IDisposable
     }
 
     public Task<LicenseApiClient.WpfLicenseResult> GetWpfLicenseAsync(
-        string transactionId, string requestToken, CancellationToken cancellationToken = default)
+      string transactionId, string requestToken, CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
         return _api.GetWpfLicenseAsync(transactionId, requestToken, cancellationToken);
@@ -471,13 +508,18 @@ public sealed class LicenseManager : IDisposable
 
             if (subscription == null || subscription.Id != subscriptionId || subscription.CancelAtPeriodEnd
                 || subscription.Status is not ("active" or "past_due"))
-                throw new InvalidOperationException("Automatska obnova lokalne licence nije dostupna za otkazivanje.");
+                throw new InvalidOperationException("Automatsku obnovu trenutno nije moguće otkazati.");
 
             LicenseApiClient.SubscriptionCancellationResponse result = await _api.CancelSubscriptionAsync(
                 _device, local.DeviceId!, subscriptionId, cancellationToken);
 
             if (result.SubscriptionId != subscriptionId || result.Status is not ("cancellation_scheduled" or "canceled"))
-                throw new InvalidOperationException("Server nije potvrdio otkazivanje automatske obnove.");
+            {
+                AuditLogService.WriteTechnical("[LICENSING] Server nije potvrdio otkazivanje automatske obnove.");
+
+                throw new InvalidOperationException(
+                    "Otkazivanje automatske obnove nije potvrđeno. Pokušajte ponovo kasnije.");
+            }
 
             return result;
         }
@@ -502,7 +544,7 @@ public sealed class LicenseManager : IDisposable
                 x.LicenseId == licenseId && string.Equals(x.LicensePublicId, local.LicenseId, StringComparison.OrdinalIgnoreCase));
 
             if (license == null || license.Plan.Id != planId || !license.CanRenew)
-                throw new InvalidOperationException("Ručna obnova nije dostupna za lokalnu licencu.");
+                throw new InvalidOperationException("Ovu licencu trenutno nije moguće ručno obnoviti.");
 
             return await _api.StartLicenseRenewalAsync(_device, local.DeviceId!, licenseId, planId, requestToken, cancellationToken);
         }
@@ -527,7 +569,7 @@ public sealed class LicenseManager : IDisposable
                 x.LicenseId == licenseId && string.Equals(x.LicensePublicId, local.LicenseId, StringComparison.OrdinalIgnoreCase));
 
             if (license == null || license.Plan.Id != planId || !license.CanResubscribe)
-                throw new InvalidOperationException("Ponovna aktivacija pretplate nije dostupna za lokalnu licencu.");
+                throw new InvalidOperationException("Automatsku obnovu ove licence trenutno nije moguće uključiti.");
 
             return await _api.StartSubscriptionRenewalAsync(_device, local.DeviceId!, licenseId, planId, requestToken, cancellationToken);
         }
@@ -559,7 +601,7 @@ public sealed class LicenseManager : IDisposable
         LicenseState local = EvaluateLocal();
 
         if (!local.CanOperate || string.IsNullOrWhiteSpace(local.LicenseId) || string.IsNullOrWhiteSpace(local.DeviceId))
-            throw new InvalidOperationException("Potrebna je aktivirana licenca ovog računara.");
+            throw new InvalidOperationException("Za ovu radnju potrebna je važeća licenca ovog računara.");
 
         return local;
     }
@@ -571,11 +613,19 @@ public sealed class LicenseManager : IDisposable
 
         if (result.Customer is null || result.Licenses is null || !result.Licenses.Any(x =>
             string.Equals(x.LicensePublicId, local.LicenseId, StringComparison.OrdinalIgnoreCase)))
-            throw new InvalidOperationException("Server nije vratio lokalnu licencu kupca.");
+        {
+            AuditLogService.WriteTechnical("[LICENSING] Server nije vratio podatke kupca ili lokalne licence.");
+
+            throw new InvalidOperationException("Nije moguće učitati podatke o vašoj licenci.");
+        }
 
         if (transactionId != null && (result.Order == null
             || !string.Equals(result.Order.TransactionId, transactionId, StringComparison.Ordinal)))
-            throw new InvalidOperationException("Server nije potvrdio traženu transakciju.");
+        {
+            AuditLogService.WriteTechnical("[LICENSING] Server nije potvrdio traženu transakciju.");
+
+            throw new InvalidOperationException("Potvrda kupovine još nije dostupna.");
+        }
 
         return result;
     }
@@ -593,14 +643,24 @@ public sealed class LicenseManager : IDisposable
 
             if (response.Status != "active" || string.IsNullOrWhiteSpace(response.Token)
                 || string.IsNullOrWhiteSpace(response.DeviceId))
-                return State = new LicenseState(LicenseOperationalStatus.Invalid, "Server nije odobrio aktivaciju.");
+            {
+                AuditLogService.WriteTechnical("[LICENSING] Server nije odobrio aktivaciju licence.");
+
+                return State = new LicenseState(LicenseOperationalStatus.Invalid,
+                    "Licencu nije moguće aktivirati.");
+            }
 
             LicenseState verified = _validator.Validate(
                 response.Token, response.DeviceId, _device.FingerprintSha256, DateTimeOffset.UtcNow);
 
             if (verified.Status is not (LicenseOperationalStatus.Active or LicenseOperationalStatus.GracePeriod)
                 || verified.LicenseId != response.LicenseId || verified.DeviceId != response.DeviceId)
-                return State = new LicenseState(LicenseOperationalStatus.Invalid, "Digitalna provjera licence nije uspjela.");
+            {
+                AuditLogService.WriteTechnical($"[LICENSING] Digitalna provjera licence nije uspjela. Status={verified.Status}");
+
+                return State = new LicenseState(LicenseOperationalStatus.Invalid,
+                    "Aktivacija licence nije uspjela. Kontaktirajte Caupo podršku.");
+            }
 
             _storage.SaveBoundLicense(response.Token, response.DeviceId, _device.PublicKey, DateTimeOffset.UtcNow);
 

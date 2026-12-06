@@ -1,4 +1,5 @@
-﻿using Caupo.Data;
+﻿using Caupo.Services;
+using Caupo.Data;
 using Caupo.Helpers;
 using Caupo.Licensing;
 using Caupo.Licensing.Models;
@@ -60,7 +61,7 @@ public class MainViewModel : INotifyPropertyChanged
 
             if (!await CheckDatabaseAsync())
             {
-                Debug.WriteLine("[MAIN] Startup prekinut jer baza nije dostupna.");
+                AuditLogService.WriteTechnical("[MAIN] Startup prekinut jer baza nije dostupna.");
                 return;
             }
 
@@ -103,8 +104,11 @@ public class MainViewModel : INotifyPropertyChanged
         catch (Exception ex)
         {
             StopLicenseTimer();
-            Debug.WriteLine($"[MAIN] Neočekivana greška u startupu: {ex}");
-            ShowLicenseMessage("Dogodila se greška prilikom pokretanja aplikacije.\n\n" + ex.Message);
+            AuditLogService.WriteTechnical("[MAIN] Neočekivana greška u startupu.", ex);
+
+            ShowLicenseMessage("Caupo nije moguće pokrenuti.\n\n"
+                + "Zatvorite aplikaciju i pokušajte ponovo.\n\n"
+                + "Ako se problem ponovi, kontaktirajte Caupo podršku.");
         }
     }
 
@@ -178,8 +182,10 @@ public class MainViewModel : INotifyPropertyChanged
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[LICENSE] Greška lokalne provjere: {ex}");
-            return new LicenseState(LicenseOperationalStatus.Invalid, "Nije moguće provjeriti lokalnu licencu.");
+            AuditLogService.WriteTechnical("[LICENSE] Greška lokalne provjere.", ex);
+
+            return new LicenseState(LicenseOperationalStatus.Invalid,
+                "Nije moguće provjeriti vašu licencu. Ponovo pokrenite Caupo. Ako se problem ponovi, kontaktirajte Caupo podršku.");
         }
     }
 
@@ -195,7 +201,7 @@ public class MainViewModel : INotifyPropertyChanged
             if (_licenseTimer is null)
                 return;
 
-            Debug.WriteLine("[LICENSE] Promijenjeno Windows sistemsko vrijeme.");
+            AuditLogService.WriteTechnical("[LICENSE] Promijenjeno Windows sistemsko vrijeme.");
 
             LicenseState state = CheckLocalLicense();
 
@@ -271,7 +277,7 @@ public class MainViewModel : INotifyPropertyChanged
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[LICENSE] Greška periodične provjere: {ex}");
+            AuditLogService.WriteTechnical("[LICENSE] Greška periodične provjere.", ex);
 
             if (!ReferenceEquals(_licenseTimer, timer))
                 return;
@@ -309,14 +315,19 @@ public class MainViewModel : INotifyPropertyChanged
                     ? $"{(int)remaining.TotalHours} sati i {remaining.Minutes} minuta"
                     : $"{Math.Max(0, (int)Math.Ceiling(remaining.TotalMinutes))} minuta";
 
-            return "Probni period Caupa uskoro ističe.\n\n"
+            return "Vaš probni period uskoro ističe.\n\n"
                 + $"Preostalo vrijeme: {remainingText}.\n"
                 + $"Datum isteka: {expires:dd.MM.yyyy. HH:mm}.\n\n"
-                + "Za nastavak korištenja Caupa kupite licencu u Postavke → Licenciranje.\n\n"
+                + "Za nastavak rada kupite licencu u Postavke → Licenciranje.\n\n"
                 + "Svi vaši poslovni podaci i postavke ostat će sačuvani.";
         }
 
-        string fallback = "Vaša licenca je istekla.\n\n" + state.Message;
+        string deadline = state.GraceUntil.HasValue
+            ? $"\n\nMožete nastaviti raditi do {state.GraceUntil.Value.ToLocalTime():dd.MM.yyyy.} u {state.GraceUntil.Value.ToLocalTime():HH:mm}."
+            : string.Empty;
+
+        string fallback = "Vaša licenca je istekla." + deadline
+            + "\n\nMolimo vas da obnovite licencu na vrijeme kako biste izbjegli prekid rada.";
 
         if (state.Status != LicenseOperationalStatus.GracePeriod)
             return fallback;
@@ -330,14 +341,15 @@ public class MainViewModel : INotifyPropertyChanged
 
             if (license?.Subscription?.Status == "past_due")
             {
-                return "Automatska naplata pretplate nije uspjela.\n\n"
-                    + "Provjerite stanje kartice ili ažurirajte karticu u "
-                    + "Postavke → Licenciranje → Upravljanje plaćanjima.";
+                return "Automatska obnova vaše licence nije uspjela.\n\n"
+                    + "Provjerite imate li dovoljno sredstava na kartici ili promijenite karticu u:\n\n"
+                    + "Postavke → Licenciranje → Upravljanje plaćanjima."
+                    + deadline;
             }
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[LICENSE] Provjera statusa pretplate: {ex}");
+            AuditLogService.WriteTechnical("[LICENSE] Provjera statusa pretplate.", ex);
         }
 
         return fallback;
@@ -345,6 +357,10 @@ public class MainViewModel : INotifyPropertyChanged
 
     private static async Task<bool> CheckDatabaseAsync()
     {
+        const string message = "Nije moguće pristupiti poslovnim podacima.\n\n"
+            + "Ako koristite dodatnu kasu, provjerite je li glavna kasa uključena i dostupna na mreži.\n\n"
+            + "Ako se problem ponovi, kontaktirajte Caupo podršku.";
+
         try
         {
             Debug.WriteLine("[DB] Provjera veze sa bazom.");
@@ -357,13 +373,14 @@ public class MainViewModel : INotifyPropertyChanged
                 return true;
             }
 
-            ShowLicenseMessage("Ne mogu se spojiti na bazu podataka!\nProvjerite da li je baza dostupna.");
+            AuditLogService.WriteTechnical("[DB] Baza podataka nije dostupna.");
+            ShowLicenseMessage(message);
             return false;
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[DB] Greška pri povezivanju: {ex}");
-            ShowLicenseMessage("Greška pri povezivanju sa bazom:\n\n" + ex.Message);
+            AuditLogService.WriteTechnical("[DB] Greška pri povezivanju.", ex);
+            ShowLicenseMessage(message);
             return false;
         }
     }
@@ -431,11 +448,17 @@ public class MainViewModel : INotifyPropertyChanged
         CurrentPage = page;
 
         if (state.Status is LicenseOperationalStatus.Invalid or LicenseOperationalStatus.ClockError)
+        {
             ShowLicenseMessage(state.Message);
-        else if (state.IsTrial && state.Status == LicenseOperationalStatus.Expired)
-            ShowLicenseMessage("Probni period Caupa je istekao.\n\n"
-                + "Za nastavak korištenja potrebno je kupiti ili aktivirati regularnu licencu.\n\n"
-                + "Svi vaši poslovni podaci i postavke ostaju sačuvani.");
+        }
+        else if (state.Status == LicenseOperationalStatus.Expired)
+        {
+            string message = state.IsTrial
+                ? "Vaš probni period je istekao.\n\nZa nastavak rada kupite ili aktivirajte licencu."
+                : "Vaša licenca je istekla.\n\nZa nastavak rada potrebno je obnoviti licencu.";
+
+            ShowLicenseMessage(message + "\n\nSvi vaši poslovni podaci i postavke su sačuvani.");
+        }
     }
 
     private void LicenseWizard_ActivationSucceeded(object? sender, EventArgs e)

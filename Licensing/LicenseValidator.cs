@@ -1,5 +1,7 @@
-﻿using System;
+﻿using Caupo.Services;
+using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -86,8 +88,11 @@ public sealed class LicenseValidator : IDisposable
                 return Invalid();
 
             if (!string.Equals(fingerprint, expectedFingerprint, StringComparison.Ordinal))
+            {
+                AuditLogService.WriteTechnical("[LICENSING] Hardverski identitet računara ne odgovara licenci.");
                 return new LicenseState(LicenseOperationalStatus.Invalid,
-                    "Hardverski identitet računara je promijenjen. Kontaktirajte Caupo podršku.");
+                    "Licenca više ne odgovara ovom računaru. Kontaktirajte Caupo podršku.");
+            }
 
             if (!TryUnixTime(p, "iat", out DateTimeOffset issuedAt)
                 || !TryUnixTime(p, "nbf", out DateTimeOffset notBefore)
@@ -106,6 +111,7 @@ public sealed class LicenseValidator : IDisposable
         catch (Exception ex) when (ex is FormatException or JsonException or CryptographicException
             or ArgumentException or InvalidOperationException or OverflowException)
         {
+            AuditLogService.WriteTechnical("[LICENSING] Greška pri validaciji licence.", ex);
             return Invalid();
         }
     }
@@ -183,7 +189,7 @@ public sealed class LicenseValidator : IDisposable
                 return (status, license with
                 {
                     Status = LicenseOperationalStatus.Invalid,
-                    Message = "Licenca više nije aktivna na serveru."
+                    Message = "Vaša licenca je deaktivirana. Kontaktirajte Caupo podršku."
                 });
             }
 
@@ -220,7 +226,7 @@ public sealed class LicenseValidator : IDisposable
                 return (status, license with
                 {
                     Status = LicenseOperationalStatus.Expired,
-                    Message = license.IsTrial ? "Probni period je istekao." : "Licenca je istekla.",
+                    Message = license.IsTrial ? "Vaš probni period je istekao." : "Vaša licenca je istekla.",
                     PaidUntil = paidUntil,
                     GraceUntil = graceUntil
                 });
@@ -237,6 +243,7 @@ public sealed class LicenseValidator : IDisposable
         catch (Exception ex) when (ex is FormatException or JsonException or CryptographicException
             or ArgumentException or InvalidOperationException or OverflowException)
         {
+            AuditLogService.WriteTechnical("[LICENSING] Greška pri validaciji statusa licence.", ex);
             return null;
         }
     }
@@ -282,7 +289,7 @@ public sealed class LicenseValidator : IDisposable
 
         if (utcNow >= expiresAt)
             return new LicenseState(LicenseOperationalStatus.Expired,
-                isTrial ? "Probni period je istekao." : "Licenca je istekla.",
+                isTrial ? "Vaš probni period je istekao." : "Vaša licenca je istekla.",
                 licenseId, deviceId, paidUntil, expiresAt, planCode, fingerprint);
 
         if (utcNow >= paidUntil)
@@ -290,13 +297,13 @@ public sealed class LicenseValidator : IDisposable
                 licenseId, deviceId, paidUntil, expiresAt, planCode, fingerprint);
 
         return new LicenseState(LicenseOperationalStatus.Active,
-            isTrial ? "Probna verzija Caupa je aktivna." : "Licenca je važeća.",
+            isTrial ? "Probna verzija je aktivna." : "Licenca je važeća.",
             licenseId, deviceId, paidUntil, expiresAt, planCode, fingerprint);
     }
 
     private static string GraceMessage(bool isTrial) => isTrial
-        ? "Probni period uskoro ističe. Kupite licencu za nastavak korištenja Caupa."
-        : "Kako bismo osigurali kontinuitet vašeg poslovanja, omogućen je prijelazni period od 7 dana do konačnog prestanka rada aplikacije.";
+        ? "Vaš probni period uskoro ističe. Za nastavak rada kupite licencu."
+        : "Nakon isteka licence možete nastaviti raditi još najviše 7 dana. Obnovite licencu na vrijeme.";
 
     private static bool ValidAudience(JsonElement payload)
     {
@@ -367,8 +374,12 @@ public sealed class LicenseValidator : IDisposable
         return Convert.FromBase64String(normalized);
     }
 
-    private static LicenseState Invalid() =>
-        new(LicenseOperationalStatus.Invalid, "Digitalni potpis ili sadržaj licence nije ispravan.");
+    private static LicenseState Invalid()
+    {
+        AuditLogService.WriteTechnical("[LICENSING] Digitalni potpis ili sadržaj licence nije ispravan.");
+        return new LicenseState(LicenseOperationalStatus.Invalid,
+            "Vašu licencu nije moguće provjeriti. Kontaktirajte Caupo podršku.");
+    }
 
     public void Dispose()
     {
