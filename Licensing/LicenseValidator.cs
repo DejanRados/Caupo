@@ -12,6 +12,7 @@ public sealed class LicenseValidator : IDisposable
 {
     private const string Issuer = "https://caupo.app";
     private const string Audience = "caupo-pos";
+    private const string StatusAudience = "caupo-license-status";
     private static readonly TimeSpan GracePeriod = TimeSpan.FromDays(7);
 
     private readonly Dictionary<string, ECDsa> _trustedKeys = new(StringComparer.Ordinal);
@@ -63,34 +64,12 @@ public sealed class LicenseValidator : IDisposable
 
         try
         {
-            string[] parts = token.Split('.');
+            using JsonDocument? payload = ReadVerifiedPayload(token);
 
-            if (parts.Length != 3)
+            if (payload is null)
                 return Invalid();
 
-            byte[] headerBytes = Decode(parts[0]);
-            byte[] payloadBytes = Decode(parts[1]);
-            byte[] signature = Decode(parts[2]);
-
-            if (signature.Length != 64)
-                return Invalid();
-
-            using JsonDocument header = JsonDocument.Parse(headerBytes);
-            using JsonDocument payload = JsonDocument.Parse(payloadBytes);
-
-            JsonElement h = header.RootElement;
             JsonElement p = payload.RootElement;
-
-            if (!h.TryGetProperty("alg", out JsonElement algorithm) || algorithm.GetString() != "ES256"
-                || !h.TryGetProperty("kid", out JsonElement keyId) || keyId.ValueKind != JsonValueKind.String
-                || !_trustedKeys.TryGetValue(keyId.GetString()!, out ECDsa? key))
-                return Invalid();
-
-            byte[] signedBytes = Encoding.ASCII.GetBytes(parts[0] + "." + parts[1]);
-
-            if (!key.VerifyData(signedBytes, signature, HashAlgorithmName.SHA256,
-                    DSASignatureFormat.IeeeP1363FixedFieldConcatenation))
-                return Invalid();
 
             if (ReadString(p, "iss") != Issuer || !ValidAudience(p)
                 || ReadString(p, "device_id") != expectedDeviceId)
@@ -122,26 +101,7 @@ public sealed class LicenseValidator : IDisposable
                 || expiresAt > paidUntil.Add(GracePeriod).AddSeconds(1))
                 return Invalid();
 
-            bool isTrial = planCode == "trial";
-
-            if (utcNow >= expiresAt)
-                return new LicenseState(LicenseOperationalStatus.Expired,
-                    isTrial ? "Probni period je istekao." : "Licenca je istekla.",
-                    licenseId, deviceId, paidUntil, expiresAt, planCode, fingerprint);
-
-            if (utcNow >= paidUntil)
-            {
-                string message = isTrial
-                    ? "Probni period uskoro ističe. Kupite licencu za nastavak korištenja Caupa."
-                    : "Kako bismo osigurali kontinuitet vašeg poslovanja, omogućen je prijelazni period od 7 dana do konačnog prestanka rada aplikacije.";
-
-                return new LicenseState(LicenseOperationalStatus.GracePeriod, message,
-                    licenseId, deviceId, paidUntil, expiresAt, planCode, fingerprint);
-            }
-
-            return new LicenseState(LicenseOperationalStatus.Active,
-                isTrial ? "Probna verzija Caupa je aktivna." : "Licenca je važeća.",
-                licenseId, deviceId, paidUntil, expiresAt, planCode, fingerprint);
+            return CreateTimedState(licenseId, deviceId, planCode, fingerprint, paidUntil, expiresAt, utcNow);
         }
         catch (Exception ex) when (ex is FormatException or JsonException or CryptographicException
             or ArgumentException or InvalidOperationException or OverflowException)
@@ -149,6 +109,194 @@ public sealed class LicenseValidator : IDisposable
             return Invalid();
         }
     }
+
+    public (string Status, LicenseState State)? ValidateServerStatus(
+        string statusToken, LicenseState license, string expectedNonce, string? activeToken, DateTimeOffset utcNow)
+    {
+        if (string.IsNullOrWhiteSpace(expectedNonce)
+            || !Regex.IsMatch(expectedNonce, @"\A[a-f0-9]{32}\z"))
+            return null;
+
+        return ValidateStatus(statusToken, license, expectedNonce, activeToken, utcNow);
+    }
+
+    public LicenseState? ValidateStoredStatus(string statusToken, LicenseState license, DateTimeOffset utcNow)
+    {
+        return ValidateStatus(statusToken, license, null, null, utcNow)?.State;
+    }
+
+    private (string Status, LicenseState State)? ValidateStatus(
+        string statusToken, LicenseState license, string? expectedNonce, string? activeToken, DateTimeOffset utcNow)
+    {
+        if (string.IsNullOrWhiteSpace(statusToken) || statusToken.Length > 65536
+            || string.IsNullOrWhiteSpace(license.LicenseId)
+            || string.IsNullOrWhiteSpace(license.DeviceId)
+            || string.IsNullOrWhiteSpace(license.PlanCode)
+            || string.IsNullOrWhiteSpace(license.FingerprintSha256))
+            return null;
+
+        try
+        {
+            using JsonDocument? payload = ReadVerifiedPayload(statusToken);
+
+            if (payload is null)
+                return null;
+
+            JsonElement p = payload.RootElement;
+
+            if (ReadString(p, "iss") != Issuer || ReadString(p, "aud") != StatusAudience
+                || ReadString(p, "license_id") != license.LicenseId
+                || ReadString(p, "device_id") != license.DeviceId
+                || ReadString(p, "fingerprint_sha256") != license.FingerprintSha256)
+                return null;
+
+            string? nonce = ReadString(p, "nonce");
+            string? status = ReadString(p, "status");
+
+            if (nonce is null || !Regex.IsMatch(nonce, @"\A[a-f0-9]{32}\z")
+                || status is not ("active" or "inactive" or "grace_period" or "expired"))
+                return null;
+
+            if (!TryUnixTime(p, "iat", out DateTimeOffset issuedAt)
+                || !TryUnixTime(p, "nbf", out DateTimeOffset notBefore)
+                || !TryUnixTime(p, "exp", out DateTimeOffset expiresAt)
+                || notBefore != issuedAt || expiresAt != issuedAt.AddMinutes(5))
+                return null;
+
+            if (expectedNonce is not null)
+            {
+                if (nonce != expectedNonce || issuedAt > utcNow.AddMinutes(5) || utcNow >= expiresAt)
+                    return null;
+            }
+            else if (status == "active")
+            {
+                return null;
+            }
+
+            if (status != "active"
+                && (!p.TryGetProperty("token_sha256", out JsonElement tokenHash)
+                    || tokenHash.ValueKind != JsonValueKind.Null))
+                return null;
+
+            if (status == "inactive")
+            {
+                return (status, license with
+                {
+                    Status = LicenseOperationalStatus.Invalid,
+                    Message = "Licenca više nije aktivna na serveru."
+                });
+            }
+
+            if (!TryPaidUntil(p, out DateTimeOffset paidUntil)
+                || !TryUtcDate(p, "grace_until", out DateTimeOffset graceUntil)
+                || graceUntil != paidUntil.Add(GracePeriod))
+                return null;
+
+            if (status == "active")
+            {
+                if (string.IsNullOrWhiteSpace(activeToken) || activeToken.Length > 65536)
+                    return null;
+
+                string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(activeToken))).ToLowerInvariant();
+
+                if (ReadString(p, "token_sha256") != hash)
+                    return null;
+
+                LicenseState verified = Validate(activeToken, license.DeviceId, license.FingerprintSha256, utcNow);
+
+                if (verified.Status is not (LicenseOperationalStatus.Active
+                    or LicenseOperationalStatus.GracePeriod or LicenseOperationalStatus.Expired)
+                    || verified.LicenseId != license.LicenseId
+                    || verified.DeviceId != license.DeviceId
+                    || verified.PaidUntil != paidUntil
+                    || verified.GraceUntil != graceUntil)
+                    return null;
+
+                return (status, verified);
+            }
+
+            if (status == "expired" || utcNow >= graceUntil)
+            {
+                return (status, license with
+                {
+                    Status = LicenseOperationalStatus.Expired,
+                    Message = license.IsTrial ? "Probni period je istekao." : "Licenca je istekla.",
+                    PaidUntil = paidUntil,
+                    GraceUntil = graceUntil
+                });
+            }
+
+            return (status, license with
+            {
+                Status = LicenseOperationalStatus.GracePeriod,
+                Message = GraceMessage(license.IsTrial),
+                PaidUntil = paidUntil,
+                GraceUntil = graceUntil
+            });
+        }
+        catch (Exception ex) when (ex is FormatException or JsonException or CryptographicException
+            or ArgumentException or InvalidOperationException or OverflowException)
+        {
+            return null;
+        }
+    }
+
+    private JsonDocument? ReadVerifiedPayload(string token)
+    {
+        if (string.IsNullOrWhiteSpace(token) || token.Length > 65536)
+            return null;
+
+        string[] parts = token.Split('.');
+
+        if (parts.Length != 3)
+            return null;
+
+        byte[] headerBytes = Decode(parts[0]);
+        byte[] signature = Decode(parts[2]);
+
+        if (signature.Length != 64)
+            return null;
+
+        using JsonDocument header = JsonDocument.Parse(headerBytes);
+        JsonElement h = header.RootElement;
+
+        if (!h.TryGetProperty("alg", out JsonElement algorithm) || algorithm.GetString() != "ES256"
+            || !h.TryGetProperty("kid", out JsonElement keyId) || keyId.ValueKind != JsonValueKind.String
+            || !_trustedKeys.TryGetValue(keyId.GetString()!, out ECDsa? key))
+            return null;
+
+        byte[] signedBytes = Encoding.ASCII.GetBytes(parts[0] + "." + parts[1]);
+
+        if (!key.VerifyData(signedBytes, signature, HashAlgorithmName.SHA256,
+                DSASignatureFormat.IeeeP1363FixedFieldConcatenation))
+            return null;
+
+        return JsonDocument.Parse(Decode(parts[1]));
+    }
+
+    private static LicenseState CreateTimedState(
+        string licenseId, string? deviceId, string planCode, string fingerprint,
+        DateTimeOffset paidUntil, DateTimeOffset expiresAt, DateTimeOffset utcNow)
+    {
+        bool isTrial = planCode == "trial";
+
+        if (utcNow >= expiresAt)
+            return new LicenseState(LicenseOperationalStatus.Expired,
+                isTrial ? "Probni period je istekao." : "Licenca je istekla.",
+                licenseId, deviceId, paidUntil, expiresAt, planCode, fingerprint);
+
+        if (utcNow >= paidUntil)
+            return new LicenseState(LicenseOperationalStatus.GracePeriod, GraceMessage(isTrial),
+                licenseId, deviceId, paidUntil, expiresAt, planCode, fingerprint);
+
+        return new LicenseState(LicenseOperationalStatus.Active,
+            isTrial ? "Probna verzija Caupa je aktivna." : "Licenca je važeća.",
+            licenseId, deviceId, paidUntil, expiresAt, planCode, fingerprint);
+    }
+
+    private static string GraceMessage(bool isTrial) => isTrial
+        ? "Probni period uskoro ističe. Kupite licencu za nastavak korištenja Caupa."
+        : "Kako bismo osigurali kontinuitet vašeg poslovanja, omogućen je prijelazni period od 7 dana do konačnog prestanka rada aplikacije.";
 
     private static bool ValidAudience(JsonElement payload)
     {
@@ -195,10 +343,13 @@ public sealed class LicenseValidator : IDisposable
         }
     }
 
-    private static bool TryPaidUntil(JsonElement json, out DateTimeOffset result)
+    private static bool TryPaidUntil(JsonElement json, out DateTimeOffset result) =>
+        TryUtcDate(json, "paid_until", out result);
+
+    private static bool TryUtcDate(JsonElement json, string name, out DateTimeOffset result)
     {
         result = default;
-        string? value = ReadString(json, "paid_until");
+        string? value = ReadString(json, name);
 
         return value is not null && value.EndsWith('Z')
             && DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture,

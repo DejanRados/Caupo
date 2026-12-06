@@ -27,7 +27,7 @@ public sealed class LicenseManager : IDisposable
     private readonly LicenseApiClient _api;
     private readonly LicenseValidator _validator;
     private readonly LicenseStorage _storage;
-    private readonly SemaphoreSlim _sync = new(1, 1);
+    private static readonly SemaphoreSlim _sync = new(1, 1);
     private bool _disposed;
 
     public LicenseState State { get; private set; } = LicenseState.NotActivated();
@@ -53,31 +53,51 @@ public sealed class LicenseManager : IDisposable
     {
         ThrowIfDisposed();
 
-        try
+        lock (LicenseStorage.BoundLicenseSync)
         {
-            LicenseStorage.StoredLicense? stored = _storage.LoadBoundLicense();
+            try
+            {
+                LicenseStorage.StoredLicense? stored = _storage.LoadBoundLicense();
 
-            if (stored is null)
-                return State = LicenseState.NotActivated();
+                if (stored is null)
+                    return State = LicenseState.NotActivated();
 
-            if (!string.Equals(stored.PublicKey, _device.PublicKey, StringComparison.Ordinal))
-                return State = new LicenseState(LicenseOperationalStatus.Invalid, "Identitet instalacije se promijenio.");
+                if (!string.Equals(stored.PublicKey, _device.PublicKey, StringComparison.Ordinal))
+                    return State = new LicenseState(LicenseOperationalStatus.Invalid, "Identitet instalacije se promijenio.");
 
-            DateTimeOffset now = DateTimeOffset.UtcNow;
+                DateTimeOffset now = DateTimeOffset.UtcNow;
 
-            if (now < stored.LastCheckedUtc.AddMinutes(-5))
-                return State = new LicenseState(LicenseOperationalStatus.ClockError, "Windows sat je vraćen unazad. Provjerite vrijeme.");
+                if (now < stored.LastCheckedUtc.AddMinutes(-5))
+                    return State = new LicenseState(LicenseOperationalStatus.ClockError, "Windows sat je vraćen unazad. Provjerite vrijeme.");
 
-            LicenseState validated = _validator.Validate(stored.Token, stored.DeviceId, _device.FingerprintSha256, now);
+                LicenseState validated = _validator.Validate(stored.Token, stored.DeviceId, _device.FingerprintSha256, now);
 
-            if (validated.Status is LicenseOperationalStatus.Active or LicenseOperationalStatus.GracePeriod)
-                _storage.UpdateLastChecked(now);
+                if (validated.Status is not (LicenseOperationalStatus.Active or LicenseOperationalStatus.GracePeriod or LicenseOperationalStatus.Expired))
+                    return State = validated;
 
-            return State = validated;
-        }
-        catch (Exception ex) when (ex is CryptographicException or IOException or UnauthorizedAccessException or JsonException)
-        {
-            return State = new LicenseState(LicenseOperationalStatus.Invalid, "Lokalni podaci licence nisu dostupni ili su neispravni.");
+                if (stored.StatusToken is not null)
+                {
+                    LicenseState? confirmed = _validator.ValidateStoredStatus(stored.StatusToken, validated, now);
+
+                    if (confirmed is null)
+                        return State = validated with
+                        {
+                            Status = LicenseOperationalStatus.Invalid,
+                            Message = "Sačuvana potvrda statusa licence nije ispravna."
+                        };
+
+                    validated = confirmed;
+                }
+
+                if (validated.Status is LicenseOperationalStatus.Active or LicenseOperationalStatus.GracePeriod)
+                    _storage.UpdateLastChecked(now);
+
+                return State = validated;
+            }
+            catch (Exception ex) when (ex is CryptographicException or IOException or UnauthorizedAccessException or JsonException)
+            {
+                return State = new LicenseState(LicenseOperationalStatus.Invalid, "Lokalni podaci licence nisu dostupni ili su neispravni.");
+            }
         }
     }
 
@@ -90,41 +110,99 @@ public sealed class LicenseManager : IDisposable
         {
             LicenseState local = EvaluateLocal();
 
-            if (local.Status is LicenseOperationalStatus.NotActivated or LicenseOperationalStatus.Invalid or LicenseOperationalStatus.ClockError
-                || string.IsNullOrWhiteSpace(local.LicenseId) || string.IsNullOrWhiteSpace(local.DeviceId))
+            if (local.Status is LicenseOperationalStatus.NotActivated or LicenseOperationalStatus.ClockError)
                 return local;
 
             try
             {
-                LicenseApiClient.LicenseCheckResponse response = await _api.CheckLicenseAsync(
-                    _device, local.LicenseId, local.DeviceId, cancellationToken);
+                LicenseStorage.StoredLicense? stored = _storage.LoadBoundLicense();
 
-                if (response.Status == "inactive")
-                    return State = new LicenseState(LicenseOperationalStatus.Invalid, "Licenca više nije aktivna na serveru.");
-
-                if (response.Status != "active")
-                    return State = local;
-
-                if (!string.Equals(response.LicenseId, local.LicenseId, StringComparison.Ordinal)
-                    || !string.Equals(response.DeviceId, local.DeviceId, StringComparison.Ordinal)
-                    || string.IsNullOrWhiteSpace(response.Token))
-                    return State = local;
+                if (stored is null || !string.Equals(stored.PublicKey, _device.PublicKey, StringComparison.Ordinal))
+                    return EvaluateLocal();
 
                 DateTimeOffset now = DateTimeOffset.UtcNow;
-                LicenseState verified = _validator.Validate(response.Token, response.DeviceId, _device.FingerprintSha256, now);
 
-                if (verified.Status != LicenseOperationalStatus.Active
-                    || verified.LicenseId != local.LicenseId || verified.DeviceId != local.DeviceId)
-                    return State = local;
+                if (now < stored.LastCheckedUtc.AddMinutes(-5))
+                    return EvaluateLocal();
 
-                _storage.SaveBoundLicense(response.Token, response.DeviceId, _device.PublicKey, now);
-                return State = verified;
+                LicenseState identity = _validator.Validate(stored.Token, stored.DeviceId, _device.FingerprintSha256, now);
+
+                if (identity.Status is not (LicenseOperationalStatus.Active or LicenseOperationalStatus.GracePeriod or LicenseOperationalStatus.Expired)
+                    || string.IsNullOrWhiteSpace(identity.LicenseId) || string.IsNullOrWhiteSpace(identity.DeviceId))
+                    return EvaluateLocal();
+
+                LicenseApiClient.LicenseCheckResponse response = await _api.CheckLicenseAsync(
+                    _device, identity.LicenseId, identity.DeviceId, cancellationToken);
+
+                now = DateTimeOffset.UtcNow;
+
+                var confirmed = _validator.ValidateServerStatus(
+                    response.StatusToken, identity, response.RequestNonce, response.Token, now);
+
+                if (confirmed is null)
+                {
+                    Debug.WriteLine("[LICENSING] Digitalna provjera statusa licence nije uspjela.");
+                    return EvaluateLocal();
+                }
+
+                if (!string.Equals(response.Status, confirmed.Value.Status, StringComparison.Ordinal)
+                    || !string.Equals(response.LicenseId, identity.LicenseId, StringComparison.Ordinal)
+                    || !string.Equals(response.DeviceId, identity.DeviceId, StringComparison.Ordinal))
+                    return EvaluateLocal();
+
+                lock (LicenseStorage.BoundLicenseSync)
+                {
+                    LicenseStorage.StoredLicense? current = _storage.LoadBoundLicense();
+
+                    if (current is null || current.Token != stored.Token || current.DeviceId != stored.DeviceId
+                        || current.PublicKey != stored.PublicKey || current.StatusToken != stored.StatusToken)
+                        return EvaluateLocal();
+
+                    now = DateTimeOffset.UtcNow;
+
+                    if (now < current.LastCheckedUtc.AddMinutes(-5))
+                        return EvaluateLocal();
+
+                    if (confirmed.Value.Status == "active")
+                    {
+                        LicenseState verified = _validator.Validate(response.Token, identity.DeviceId, _device.FingerprintSha256, now);
+
+                        if (verified.Status is not (LicenseOperationalStatus.Active or LicenseOperationalStatus.GracePeriod or LicenseOperationalStatus.Expired)
+                            || verified.LicenseId != identity.LicenseId || verified.DeviceId != identity.DeviceId)
+                            return EvaluateLocal();
+
+                        DateTimeOffset lastChecked = now > current.LastCheckedUtc ? now : current.LastCheckedUtc;
+
+                        _storage.SaveBoundLicense(response.Token, identity.DeviceId, _device.PublicKey, lastChecked);
+                    }
+                    else
+                    {
+                        try
+                        {
+                            if (!_storage.TrySaveServerStatus(response.StatusToken, stored.Token, stored.DeviceId, now))
+                                return EvaluateLocal();
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or JsonException)
+                        {
+                            Debug.WriteLine($"[LICENSING] Greška pohrane potvrđenog statusa licence: {ex.Message}");
+
+                            return State = identity with
+                            {
+                                Status = LicenseOperationalStatus.Invalid,
+                                Message = "Potvrđeni status licence nije moguće sačuvati. Provjerite lokalnu pohranu."
+                            };
+                        }
+                    }
+
+                    return EvaluateLocal();
+                }
             }
             catch (Exception ex) when (ex is HttpRequestException or JsonException or IOException
-                or CryptographicException or UnauthorizedAccessException
-                or TaskCanceledException && !cancellationToken.IsCancellationRequested)
+                or CryptographicException or UnauthorizedAccessException or InvalidOperationException
+                || ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
             {
-                return State = local;
+                Debug.WriteLine($"[LICENSING] Provjera licence: {ex.Message}");
+                return EvaluateLocal();
             }
         }
         finally
@@ -552,6 +630,5 @@ public sealed class LicenseManager : IDisposable
         _api.Dispose();
         _validator.Dispose();
         _device.Dispose();
-        _sync.Dispose();
     }
 }

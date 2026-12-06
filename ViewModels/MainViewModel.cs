@@ -4,6 +4,7 @@ using Caupo.Licensing;
 using Caupo.Licensing.Models;
 using Caupo.Properties;
 using Caupo.Views;
+using Microsoft.Win32;
 using System;
 using System.ComponentModel;
 using System.Configuration;
@@ -32,6 +33,8 @@ public class MainViewModel : INotifyPropertyChanged
         set
         {
             if (ReferenceEquals(_currentPage, value)) return;
+            if (_currentPage is LicenseWizardPage && _licenseTimer is null && value is not LicenseWizardPage) return;
+
             _currentPage = value;
             OnPropertyChanged();
         }
@@ -78,11 +81,18 @@ public class MainViewModel : INotifyPropertyChanged
 
             if (state.CanOperate)
             {
-                _lastLicenseStatus = state.Status;
-
                 if (warning != null)
                     ShowLicenseMessage(warning);
 
+                state = CheckLocalLicense();
+
+                if (!state.CanOperate)
+                {
+                    OpenLicenseWizard(state);
+                    return;
+                }
+
+                _lastLicenseStatus = state.Status;
                 StartLicenseTimer(state);
                 HandleValidLicense();
                 return;
@@ -92,6 +102,7 @@ public class MainViewModel : INotifyPropertyChanged
         }
         catch (Exception ex)
         {
+            StopLicenseTimer();
             Debug.WriteLine($"[MAIN] Neočekivana greška u startupu: {ex}");
             ShowLicenseMessage("Dogodila se greška prilikom pokretanja aplikacije.\n\n" + ex.Message);
         }
@@ -108,6 +119,9 @@ public class MainViewModel : INotifyPropertyChanged
         };
 
         _licenseTimer.Tick += LicenseTimer_Tick;
+        SystemEvents.TimeChanged += SystemEvents_TimeChanged;
+        Application.Current.Exit += Application_Exit;
+
         _licenseTimer.Start();
 
         Debug.WriteLine("[LICENSE] Periodična provjera licence pokrenuta.");
@@ -116,9 +130,6 @@ public class MainViewModel : INotifyPropertyChanged
     private static TimeSpan GetLicenseCheckInterval(LicenseState state)
     {
         TimeSpan interval = TimeSpan.FromHours(1);
-
-        if (!state.IsTrial)
-            return interval;
 
         DateTimeOffset? boundary = state.Status switch
         {
@@ -143,14 +154,71 @@ public class MainViewModel : INotifyPropertyChanged
         if (_licenseTimer is null)
             return;
 
+        SystemEvents.TimeChanged -= SystemEvents_TimeChanged;
+        Application.Current.Exit -= Application_Exit;
+
         _licenseTimer.Stop();
         _licenseTimer.Tick -= LicenseTimer_Tick;
         _licenseTimer = null;
+
+        Debug.WriteLine("[LICENSE] Periodična provjera licence zaustavljena.");
+    }
+
+    private void Application_Exit(object sender, ExitEventArgs e)
+    {
+        StopLicenseTimer();
+    }
+
+    private static LicenseState CheckLocalLicense()
+    {
+        try
+        {
+            using var manager = new LicenseManager();
+            return manager.EvaluateLocal();
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[LICENSE] Greška lokalne provjere: {ex}");
+            return new LicenseState(LicenseOperationalStatus.Invalid, "Nije moguće provjeriti lokalnu licencu.");
+        }
+    }
+
+    private void SystemEvents_TimeChanged(object? sender, EventArgs e)
+    {
+        Dispatcher? dispatcher = Application.Current?.Dispatcher;
+
+        if (dispatcher is null || dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
+            return;
+
+        dispatcher.BeginInvoke(DispatcherPriority.Send, new Action(() =>
+        {
+            if (_licenseTimer is null)
+                return;
+
+            Debug.WriteLine("[LICENSE] Promijenjeno Windows sistemsko vrijeme.");
+
+            LicenseState state = CheckLocalLicense();
+
+            Debug.WriteLine($"[LICENSE] Provjera nakon promjene vremena: {state.Status}");
+
+            if (!state.CanOperate)
+            {
+                StopLicenseTimer();
+                OpenLicenseWizard(state);
+                return;
+            }
+
+            _licenseTimer.Interval = state.RequiresWarning && _lastLicenseStatus != LicenseOperationalStatus.GracePeriod
+                ? TimeSpan.FromSeconds(1)
+                : GetLicenseCheckInterval(state);
+        }));
     }
 
     private async void LicenseTimer_Tick(object? sender, EventArgs e)
     {
-        if (_licenseCheckRunning)
+        DispatcherTimer? timer = _licenseTimer;
+
+        if (_licenseCheckRunning || timer is null || !ReferenceEquals(sender, timer))
             return;
 
         _licenseCheckRunning = true;
@@ -164,24 +232,38 @@ public class MainViewModel : INotifyPropertyChanged
             {
                 state = await manager.RefreshAsync();
 
+                if (!ReferenceEquals(_licenseTimer, timer))
+                    return;
+
                 if (state.CanOperate && state.RequiresWarning
                     && _lastLicenseStatus != LicenseOperationalStatus.GracePeriod)
                     warning = await GetLicenseWarningAsync(manager, state);
             }
 
+            if (!ReferenceEquals(_licenseTimer, timer))
+                return;
+
+            if (state.CanOperate)
+                state = CheckLocalLicense();
+
             Debug.WriteLine($"[LICENSE] Periodična provjera: {state.Status}, PaidUntil={state.PaidUntil:O}");
 
             if (state.CanOperate)
             {
-                if (warning != null)
+                if (warning != null && state.RequiresWarning)
                     ShowLicenseMessage(warning);
 
-                _lastLicenseStatus = state.Status;
+                if (!ReferenceEquals(_licenseTimer, timer))
+                    return;
 
-                if (_licenseTimer is not null)
-                    _licenseTimer.Interval = GetLicenseCheckInterval(state);
+                state = CheckLocalLicense();
 
-                return;
+                if (state.CanOperate)
+                {
+                    _lastLicenseStatus = state.Status;
+                    timer.Interval = GetLicenseCheckInterval(state);
+                    return;
+                }
             }
 
             StopLicenseTimer();
@@ -190,6 +272,20 @@ public class MainViewModel : INotifyPropertyChanged
         catch (Exception ex)
         {
             Debug.WriteLine($"[LICENSE] Greška periodične provjere: {ex}");
+
+            if (!ReferenceEquals(_licenseTimer, timer))
+                return;
+
+            LicenseState state = CheckLocalLicense();
+
+            if (!state.CanOperate)
+            {
+                StopLicenseTimer();
+                OpenLicenseWizard(state);
+                return;
+            }
+
+            timer.Interval = GetLicenseCheckInterval(state);
         }
         finally
         {
@@ -327,31 +423,31 @@ public class MainViewModel : INotifyPropertyChanged
     {
         Debug.WriteLine($"[LICENSE] Otvaram LicenseWizardPage. Status={state.Status}");
 
+        if (CurrentPage is LicenseWizardPage previousPage)
+            previousPage.ActivationSucceeded -= LicenseWizard_ActivationSucceeded;
+
+        var page = new LicenseWizardPage();
+        page.ActivationSucceeded += LicenseWizard_ActivationSucceeded;
+        CurrentPage = page;
+
         if (state.Status is LicenseOperationalStatus.Invalid or LicenseOperationalStatus.ClockError)
             ShowLicenseMessage(state.Message);
         else if (state.IsTrial && state.Status == LicenseOperationalStatus.Expired)
             ShowLicenseMessage("Probni period Caupa je istekao.\n\n"
                 + "Za nastavak korištenja potrebno je kupiti ili aktivirati regularnu licencu.\n\n"
                 + "Svi vaši poslovni podaci i postavke ostaju sačuvani.");
-
-        var page = new LicenseWizardPage();
-        page.ActivationSucceeded += LicenseWizard_ActivationSucceeded;
-        CurrentPage = page;
     }
 
     private void LicenseWizard_ActivationSucceeded(object? sender, EventArgs e)
     {
-        if (sender is LicenseWizardPage page)
-            page.ActivationSucceeded -= LicenseWizard_ActivationSucceeded;
+        if (sender is not LicenseWizardPage page || !ReferenceEquals(CurrentPage, page))
+            return;
+
+        page.ActivationSucceeded -= LicenseWizard_ActivationSucceeded;
 
         Debug.WriteLine("[LICENSE] Aktivacija potvrđena. Nastavljam startup.");
 
-        LicenseState state;
-
-        using (var manager = new LicenseManager())
-        {
-            state = manager.EvaluateLocal();
-        }
+        LicenseState state = CheckLocalLicense();
 
         if (!state.CanOperate)
         {

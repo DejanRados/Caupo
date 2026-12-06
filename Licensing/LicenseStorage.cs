@@ -10,6 +10,8 @@ namespace Caupo.Licensing;
 public sealed class LicenseStorage
 {
     private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("Caupo-Licensing-Storage-v2");
+    internal static readonly object BoundLicenseSync = new();
+
     private readonly string _directory;
 
     public LicenseStorage()
@@ -27,6 +29,7 @@ public sealed class LicenseStorage
         public string DeviceId { get; set; } = string.Empty;
         public string PublicKey { get; set; } = string.Empty;
         public DateTimeOffset LastCheckedUtc { get; set; }
+        public string? StatusToken { get; set; }
     }
 
     public sealed class PendingTrialPurchase
@@ -47,35 +50,70 @@ public sealed class LicenseStorage
             || string.IsNullOrWhiteSpace(publicKey) || publicKey.Length > 1024)
             throw new ArgumentException("Neispravna licenca.");
 
-        var license = new StoredLicense
+        lock (BoundLicenseSync)
         {
-            Token = token,
-            DeviceId = deviceId,
-            PublicKey = publicKey,
-            LastCheckedUtc = lastCheckedUtc
-        };
+            var license = new StoredLicense
+            {
+                Token = token,
+                DeviceId = deviceId,
+                PublicKey = publicKey,
+                LastCheckedUtc = lastCheckedUtc,
+                StatusToken = null
+            };
 
-        Save("license.dat", JsonSerializer.Serialize(license));
+            Save("license.dat", JsonSerializer.Serialize(license));
+        }
     }
 
     public StoredLicense? LoadBoundLicense()
     {
-        string? json = Load("license.dat");
+        lock (BoundLicenseSync)
+        {
+            string? json = Load("license.dat");
 
-        return json is null
-            ? null
-            : JsonSerializer.Deserialize<StoredLicense>(json);
+            return json is null
+                ? null
+                : JsonSerializer.Deserialize<StoredLicense>(json);
+        }
+    }
+
+    public bool TrySaveServerStatus(
+        string statusToken, string expectedToken, string expectedDeviceId, DateTimeOffset utcNow)
+    {
+        if (string.IsNullOrWhiteSpace(statusToken) || statusToken.Length > 65536)
+            throw new ArgumentException("Neispravna potvrda statusa licence.", nameof(statusToken));
+
+        lock (BoundLicenseSync)
+        {
+            StoredLicense? stored = LoadBoundLicense();
+
+            if (stored is null
+                || !string.Equals(stored.Token, expectedToken, StringComparison.Ordinal)
+                || !string.Equals(stored.DeviceId, expectedDeviceId, StringComparison.Ordinal))
+                return false;
+
+            stored.StatusToken = statusToken;
+
+            if (utcNow > stored.LastCheckedUtc)
+                stored.LastCheckedUtc = utcNow;
+
+            Save("license.dat", JsonSerializer.Serialize(stored));
+            return true;
+        }
     }
 
     public void UpdateLastChecked(DateTimeOffset utcNow)
     {
-        StoredLicense? stored = LoadBoundLicense();
+        lock (BoundLicenseSync)
+        {
+            StoredLicense? stored = LoadBoundLicense();
 
-        if (stored is null || utcNow <= stored.LastCheckedUtc)
-            return;
+            if (stored is null || utcNow <= stored.LastCheckedUtc)
+                return;
 
-        stored.LastCheckedUtc = utcNow;
-        Save("license.dat", JsonSerializer.Serialize(stored));
+            stored.LastCheckedUtc = utcNow;
+            Save("license.dat", JsonSerializer.Serialize(stored));
+        }
     }
 
     public void SavePendingTrialPurchase(PendingTrialPurchase purchase)

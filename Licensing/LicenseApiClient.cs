@@ -214,7 +214,7 @@ public sealed class LicenseApiClient : IDisposable
         return await PostAsync<LicenseClaimResponse>("activate", request, cancellationToken);
     }
 
-    public Task<LicenseCheckResponse> CheckLicenseAsync(
+    public async Task<LicenseCheckResponse> CheckLicenseAsync(
         LicenseDeviceIdentity device, string licenseId, string deviceId,
         CancellationToken cancellationToken = default)
     {
@@ -227,7 +227,7 @@ public sealed class LicenseApiClient : IDisposable
         long timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         string nonce = NewRequestToken();
 
-        return PostAsync<LicenseCheckResponse>("license-check.php", new
+        LicenseCheckResponse response = await PostAsync<LicenseCheckResponse>("license-check.php", new
         {
             license_id = licenseId,
             device_id = deviceId,
@@ -236,6 +236,9 @@ public sealed class LicenseApiClient : IDisposable
             nonce,
             device_signature = device.SignLicenseCheck(licenseId, deviceId, timestamp, nonce)
         }, cancellationToken);
+
+        response.RequestNonce = nonce;
+        return response;
     }
 
     public Task<CustomerLicensesResponse> GetCustomerLicensesAsync(
@@ -454,6 +457,12 @@ public sealed class LicenseApiClient : IDisposable
         public string DeviceId { get; set; } = string.Empty;
 
         public string Token { get; set; } = string.Empty;
+
+        [JsonPropertyName("status_token")]
+        public string StatusToken { get; set; } = string.Empty;
+
+        [JsonIgnore]
+        public string RequestNonce { get; internal set; } = string.Empty;
     }
 
     public sealed class WpfLicenseResult
