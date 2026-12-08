@@ -1,10 +1,9 @@
 ﻿using Caupo.Data;
 using Caupo.Models;
 using Caupo.Properties;
-using Microsoft.EntityFrameworkCore;
+using Caupo.Services;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using static Caupo.Data.DatabaseTables;
 
@@ -12,7 +11,6 @@ namespace Caupo.ViewModels
 {
     public class OrdersViewModel : INotifyPropertyChanged
     {
-       
         private ObservableCollection<RacunStavka> _stavkeRacuna = [];
         private ObservableCollection<TblNarudzbe> _narudzbe = [];
         private ObservableCollection<TblNarudzbeStavke> _narudzbeStavke = [];
@@ -126,64 +124,15 @@ namespace Caupo.ViewModels
             }
         }
 
-        public sealed class OccupiedTableInfo
-        {
-            public int IdStola { get; init; }
-            public string Sala { get; init; } = string.Empty;
-            public string? KonobarId { get; init; }
-            public string? Konobar { get; init; }
-            public decimal Total { get; init; }
-        }
-
-
-
         public OrdersViewModel(ObservableCollection<RacunStavka>? stavkeRacuna = null)
         {
             StavkeRacuna = stavkeRacuna ?? new ObservableCollection<RacunStavka>();
-
             SetImages();
         }
 
-        public async Task<List<OccupiedTableInfo>> LoadOccupiedTablesAsync()
+        public Task<List<OrdersService.OccupiedTableInfo>> LoadOccupiedTablesAsync()
         {
-            await using var db = new AppDbContext();
-
-            var stavke = await db.NarudzbeStavke
-                .AsNoTracking()
-                .Where(x => x.IdNarudzbe != null && !string.IsNullOrEmpty(x.Sala))
-                .ToListAsync();
-
-            if (stavke.Count == 0)
-                return [];
-
-            var radnici = await db.Radnici
-                .AsNoTracking()
-                .ToDictionaryAsync(r => r.IdRadnika, r => r.Radnik);
-
-            return stavke
-                .GroupBy(x => new
-                {
-                    IdStola = x.IdNarudzbe!.Value,
-                    Sala = x.Sala!
-                })
-                .Select(g =>
-                {
-                    string? konobarId = g.Select(x => x.Konobar).FirstOrDefault(x => !string.IsNullOrEmpty(x));
-                    string? konobar = null;
-
-                    if (int.TryParse(konobarId, out int idRadnika))
-                        radnici.TryGetValue(idRadnika, out konobar);
-
-                    return new OccupiedTableInfo
-                    {
-                        IdStola = g.Key.IdStola,
-                        Sala = g.Key.Sala,
-                        KonobarId = konobarId,
-                        Konobar = konobar,
-                        Total = g.Sum(x => (x.UnitPrice ?? 0m) * (x.Quantity ?? 0m))
-                    };
-                })
-                .ToList();
+            return OrdersService.LoadOccupiedTablesAsync();
         }
 
         private void SetImages()

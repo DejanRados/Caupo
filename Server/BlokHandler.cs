@@ -1,165 +1,265 @@
 ﻿using Caupo.Data;
-using Caupo.Fiscal;
 using Caupo.Models;
-using System.Collections.ObjectModel;
-using System.Diagnostics;
-using System.Text.Json;
-using static Caupo.Data.DatabaseTables;
+using Caupo.Services;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
 
 namespace Caupo.Server
 {
-    public class BlokHandler : ICommandHandler
+    public sealed class BlokHandler
     {
-        public async Task<string> HandleAsync(
-            Dictionary<string, string> request,
-            ClientSession session)
-        {
-            try
-            {
-                Debug.WriteLine ("------------- BlokHandler DOBIO -----------------------------");
+        private readonly LoginHandler _loginHandler;
 
-                // Parsiranje parameters ako postoji
-                if(request.TryGetValue ("parameters", out var parametersJson) &&
-                    !string.IsNullOrWhiteSpace (parametersJson))
+        public BlokHandler(LoginHandler loginHandler)
+        {
+            _loginHandler = loginHandler;
+        }
+
+        public void MapEndpoints(WebApplication app)
+        {
+            app.MapPost("/api/v1/blokovi", PrintBlocksAsync);
+            app.MapPost("/api/v1/blokovi/ponovi", ReprintBlockAsync);
+        }
+
+        // =====================================================
+        // SAMOSTALNO ŠTAMPANJE BLOKOVA
+        // =====================================================
+
+        private async Task<IResult> PrintBlocksAsync(PrintBlocksRequest request, HttpContext context, CancellationToken cancellationToken)
+        {
+            if (!_loginHandler.TryGetWorkerId(context, out int idRadnika))
+                return Results.Unauthorized();
+
+            if (request.Stavke == null || request.Stavke.Length == 0)
+                return Results.BadRequest(new { message = "Nema stavki za štampanje bloka." });
+
+            if (request.Stavke.Any(x => x == null || x.IdArtikla <= 0 || x.Quantity <= 0m))
+                return Results.BadRequest(new { message = "Blok sadrži neispravnu stavku ili količinu." });
+
+            await using var db = new AppDbContext();
+
+            var radnik = await db.Radnici.AsNoTracking()
+                .Where(x => x.IdRadnika == idRadnika)
+                .Select(x => new { x.Radnik })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (radnik == null)
+                return Results.Unauthorized();
+
+            int[] ids = request.Stavke.Select(x => x.IdArtikla).Distinct().ToArray();
+
+            var artikli = await db.Artikli.AsNoTracking()
+                .Where(x => x.Aktivan && ids.Contains(x.IdArtikla))
+                .ToDictionaryAsync(x => x.IdArtikla, cancellationToken);
+
+            var stavke = new List<RacunStavka>();
+
+            foreach (var item in request.Stavke)
+            {
+                if (!artikli.TryGetValue(item.IdArtikla, out var artikl))
+                    return Results.BadRequest(new { message = "Jedan od artikala više nije dostupan." });
+
+                if (!artikl.Cijena.HasValue)
+                    return Results.BadRequest(new { message = $"Artikl '{artikl.Artikl}' nema definisanu cijenu." });
+
+                stavke.Add(new RacunStavka
+                {
+                    ArtiklId = artikl.IdArtikla,
+                    Name = artikl.Artikl,
+                    Sifra = artikl.Sifra,
+                    Naziv = artikl.ArtiklNormativ,
+                    UnitPrice = artikl.Cijena,
+                    Quantity = item.Quantity,
+                    Proizvod = artikl.VrstaArtikla,
+                    JedinicaMjere = artikl.JedinicaMjere,
+                    PoreskaStopa = artikl.PoreskaStopa,
+                    PorezNaPotrosnju = artikl.PorezNaPotrosnju,
+                    Koktel = artikl.Koktel,
+                    Note = item.Note
+                });
+            }
+
+            var kuhinjaStavke = stavke.Where(x => x.Proizvod == 1).ToList();
+            var sankStavke = stavke.Where(x => x.Proizvod == 0).ToList();
+
+            if (kuhinjaStavke.Count == 0 && sankStavke.Count == 0)
+                return Results.BadRequest(new { message = "Nema artikala za šank ili kuhinju." });
+
+            var warnings = new List<string>();
+
+            bool kuhinjaProcessed = false;
+            bool sankProcessed = false;
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (kuhinjaStavke.Count > 0)
+            {
+                try
+                {
+                    var printer = new BlokPrinter(kuhinjaStavke, "Kuhinja", "Kasa", "Kasa", radnik.Radnik);
+                    await printer.Print();
+
+                    kuhinjaProcessed = true;
+                }
+                catch (Exception ex)
+                {
+                    AuditLogService.WriteTechnical("[HTTP BLOK] Greška pri obradi kuhinjskog bloka.", ex);
+                    warnings.Add("Kuhinjski blok nije u potpunosti obrađen.");
+                }
+            }
+
+            if (sankStavke.Count > 0)
+            {
+                if (string.IsNullOrWhiteSpace(Properties.Settings.Default.SankPrinter))
+                {
+                    warnings.Add("Štampač za šank nije podešen.");
+                }
+                else
                 {
                     try
                     {
-                        using var doc = JsonDocument.Parse (parametersJson);
-                        if(doc.RootElement.ValueKind == JsonValueKind.Object)
-                        {
-                            foreach(var prop in doc.RootElement.EnumerateObject ())
-                            {
-                                request[prop.Name] = prop.Value.ValueKind == JsonValueKind.String
-                                    ? prop.Value.GetString () ?? ""
-                                    : prop.Value.GetRawText ();
-                            }
-                        }
+                        var printer = new BlokPrinter(sankStavke, "Sank", "Kasa", "Kasa", radnik.Radnik);
+                        await printer.Print();
+
+                        sankProcessed = true;
                     }
-                    catch(Exception ex)
+                    catch (Exception ex)
                     {
-                        Debug.WriteLine ("Greška pri parsiranju parameters: " + ex);
-                        return Error ("Ne mogu parsirati parameters objekt: " + ex.Message);
+                        AuditLogService.WriteTechnical("[HTTP BLOK] Greška pri obradi bloka za šank.", ex);
+                        warnings.Add("Blok za šank nije u potpunosti obrađen.");
                     }
                 }
-
-                // Validacija
-                if(!request.TryGetValue ("stavke", out var stavkeJson) || string.IsNullOrWhiteSpace (stavkeJson))
-                    return Error ("Nisu poslane stavke.");
-
-                if(!request.TryGetValue ("userId", out var userId) || string.IsNullOrWhiteSpace (userId))
-                    return Error ("Nije poslan korisnik.");
-
-                string source = request.TryGetValue ("source", out var src) ? src : "Unknown";
-
-                // Dohvat korisnika (LOKALNO)
-                TblRadnici korisnik;
-                using(var context = new AppDbContext ())
-                {
-                    korisnik = context.Radnici.FirstOrDefault (r => r.Radnik == userId);
-                    Debug.WriteLine ("[Server] Radnik: " + korisnik.Radnik);
-                    Debug.WriteLine ("[Server] UserId: " + userId);
-                }
-
-                if(korisnik == null)
-                    return Error ("Korisnik ne postoji.");
-                Globals.ulogovaniKorisnik = korisnik;
-                // Deserializacija stavki
-                ObservableCollection<RacunStavka> stavke;
-                try
-                {
-                    stavke = JsonSerializer.Deserialize<ObservableCollection<RacunStavka>> (
-                        stavkeJson,
-                        new JsonSerializerOptions { PropertyNameCaseInsensitive = true }
-                    ) ?? new ObservableCollection<RacunStavka> ();
-                }
-                catch(Exception ex)
-                {
-                    Debug.WriteLine ("Greška pri deserializaciji stavki: " + ex);
-                    return Error ("Greška pri čitanju stavki: " + ex.Message);
-                }
-
-                if(stavke.Count == 0)
-                    return Error ("Lista stavki je prazna.");
-
-                // Grupiranje
-                var stavkeSank = new List<RacunStavka> ();
-                var stavkeKuhinja = new List<RacunStavka> ();
-
-                foreach(var stavka in stavke)
-                {
-                    switch(stavka.Proizvod)
-                    {
-                        case 0:
-                            stavkeSank.Add (stavka);
-                            break;
-                        case 1:
-                            stavkeKuhinja.Add (stavka);
-                            break;
-                        default:
-                            Debug.WriteLine ($"Nepoznat tip proizvoda: {stavka.Proizvod}");
-                            break;
-                    }
-                }
-
-                // Štampa
-
-                if(!string.IsNullOrWhiteSpace (Properties.Settings.Default.KuhinjaPrinter) && stavkeKuhinja.Any ())
-                {
-                    var blok = new BlokPrinter (stavkeKuhinja, "Kuhinja", userId, source);
-                    await blok.Print ();
-                }
-
-                if(!string.IsNullOrWhiteSpace (Properties.Settings.Default.SankPrinter) && stavkeSank.Any ())
-                {
-                    var blok = new BlokPrinter (stavkeSank, "Sank", userId, source);
-                    await blok.Print ();
-
-                }
-
-
-
-                return Ok ("Blok poslat na štampanje.");
             }
-            catch(Exception ex)
+
+            return Results.Ok(new
             {
-                Debug.WriteLine ("Unhandled exception u Blok handleru: " + ex);
-                return Error ("Greška pri štampanju bloka: " + ex.Message);
-            }
+                success = warnings.Count == 0,
+                kuhinjaProcessed,
+                sankProcessed,
+                message = warnings.Count == 0
+                    ? "Obrada blokova je završena."
+                    : "Provjerite štampače i kuhinjski ekran.",
+                warning = warnings.Count == 0 ? null : string.Join(Environment.NewLine, warnings)
+            });
         }
 
+        // =====================================================
+        // PONOVNI ISPIS BLOKA
+        // =====================================================
 
-        private int GetBrojKopijaBloka()
+        private async Task<IResult> ReprintBlockAsync(ReprintBlockRequest request, HttpContext context, CancellationToken cancellationToken)
         {
-            if(!int.TryParse (Properties.Settings.Default.BlokKopija, out int kopije))
-                return 1; // fallback
+            if (!_loginHandler.TryGetWorkerId(context, out int idRadnika))
+                return Results.Unauthorized();
 
-            // ograničenje 0–5
-            return Math.Clamp (kopije, 0, 5);
-        }
-        private string Ok(string msg)
-        {
-            return JsonSerializer.Serialize (new
+            if (string.IsNullOrWhiteSpace(request.Sala))
+                return Results.BadRequest(new { message = "Nije odabrana sala." });
+
+            if (!OrdersService.TableExists(request.Sala, request.IdStola))
+                return Results.NotFound(new { message = "Odabrani sto ne postoji." });
+
+            if (request.Proizvod != 0 && request.Proizvod != 1)
+                return Results.BadRequest(new { message = "Odaberite blok za šank ili kuhinju." });
+
+            var narudzba = await OrdersService.LoadOrderAsync(request.Sala, request.IdStola, cancellationToken);
+
+            if (narudzba.Count == 0)
+                return Results.NotFound(new { message = "Sto nema otvorenu narudžbu." });
+
+            if (OrdersService.BelongsToOtherWaiter(narudzba, idRadnika))
+                return Results.Json(new { message = "Narudžba ne pripada Vama." },
+                    statusCode: StatusCodes.Status403Forbidden);
+
+            await using var db = new AppDbContext();
+
+            string sto = request.IdStola.ToString();
+
+            try
             {
-                Status = "OK",
-                Data = new
+                int brojBloka;
+
+                if (request.Proizvod == 0)
+                {
+                    var blok = await db.Sank.AsNoTracking()
+                        .Where(x => x.Sto == sto)
+                        .OrderByDescending(x => x.IdSanka)
+                        .FirstOrDefaultAsync(cancellationToken);
+
+                    if (blok == null)
+                        return Results.NotFound(new { message = "Za ovaj sto ne postoji blok za šank." });
+
+                    var stavke = await db.SankStavke.AsNoTracking()
+                        .Where(x => x.IdSanka == blok.IdSanka)
+                        .OrderBy(x => x.IdStavke)
+                        .ToListAsync(cancellationToken);
+
+                    if (stavke.Count == 0)
+                        return Results.NotFound(new { message = "Blok za šank nema spremljenih stavki." });
+
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    var printer = BlokPrinter.FromSankBlock(blok, stavke);
+                    printer.Reprint();
+
+                    brojBloka = blok.IdSanka;
+                }
+                else
+                {
+                    var blok = await db.Kuhinja.AsNoTracking()
+                        .Where(x => x.Sto == sto)
+                        .OrderByDescending(x => x.IdKuhinje)
+                        .FirstOrDefaultAsync(cancellationToken);
+
+                    if (blok == null)
+                        return Results.NotFound(new { message = "Za ovaj sto ne postoji blok za kuhinju." });
+
+                    var stavke = await db.KuhinjaStavke.AsNoTracking()
+                        .Where(x => x.IdKuhinje == blok.IdKuhinje)
+                        .OrderBy(x => x.IdStavke)
+                        .ToListAsync(cancellationToken);
+
+                    if (stavke.Count == 0)
+                        return Results.NotFound(new { message = "Kuhinjski blok nema spremljenih stavki." });
+
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    var printer = BlokPrinter.FromKuhinjaBlock(blok, stavke);
+                    printer.Reprint();
+
+                    brojBloka = blok.IdKuhinje;
+                }
+
+                return Results.Ok(new
                 {
                     success = true,
-                    message = msg
-                }
-            });
-        }
-
-        private string Error(string msg)
-        {
-            return JsonSerializer.Serialize (new
+                    brojBloka,
+                    proizvod = request.Proizvod,
+                    message = $"BLOK {brojBloka} ponovo je poslat na štampanje."
+                });
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                Status = "OK",
-                Data = new
+                throw;
+            }
+            catch (Exception ex)
+            {
+                AuditLogService.WriteTechnical("[HTTP BLOK] Greška pri ponovnom ispisu bloka.", ex);
+
+                return Results.Ok(new
                 {
                     success = false,
-                    message = msg
-                }
-            });
+                    message = "Blok nije moguće ponovo isprintati. Provjerite štampač."
+                });
+            }
         }
+
+        // =====================================================
+        // REQUEST MODELI
+        // =====================================================
+
+        public sealed record PrintBlocksRequest(OrdersHandler.OrderItemRequest[]? Stavke);
+
+        public sealed record ReprintBlockRequest(string? Sala, int IdStola, int Proizvod);
     }
 }

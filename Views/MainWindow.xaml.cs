@@ -1,13 +1,10 @@
-﻿
-using Caupo.Helpers;
-using Caupo.Server;
+﻿using Caupo.Helpers;
 using Caupo.ViewModels;
 using Caupo.Views;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -25,7 +22,6 @@ namespace Caupo
 
         private readonly VirtualKeyboard _keyboard;
         private readonly List<Border> _notificationCards = new();
-        private TcpIpServer? _server;
 
         public MainWindow()
         {
@@ -48,23 +44,6 @@ namespace Caupo
 
         private void Window_Loaded(object sender, RoutedEventArgs e)
         {
-            Debug.WriteLine("[SERVER] Pokrećem TCP server.");
-
-            string dbPath = Properties.Settings.Default.DbPath;
-            string connectionString = $"Data Source={dbPath};Version=3;";
-
-            try
-            {
-                _server = new TcpIpServer(5000, connectionString);
-                _ = Task.Run(async () => await _server.StartAsync());
-
-                ClientRegistry.LoadFromFile();
-                Debug.WriteLine("[SERVER] TCP server je pokrenut iz MainWindow.");
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"[SERVER] Greška pri pokretanju TCP servera: {ex}");
-            }
         }
 
         public void ToggleKeyboard()

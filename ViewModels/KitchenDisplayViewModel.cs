@@ -1,5 +1,4 @@
-﻿
-using Caupo.Data;
+﻿using Caupo.Data;
 using Caupo.Server;
 using Microsoft.EntityFrameworkCore;
 using System;
@@ -11,8 +10,6 @@ using System.Diagnostics;
 using System.Linq;
 using System.Media;
 using System.Runtime.CompilerServices;
-using System.Text;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -85,6 +82,7 @@ namespace Caupo.ViewModels
             public bool CanFinish => !IsFinished && !IsBusy && IdStavke > 0;
 
             public event PropertyChangedEventHandler? PropertyChanged;
+
             private void OnPropertyChanged([CallerMemberName] string? name = null) =>
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
         }
@@ -127,12 +125,9 @@ namespace Caupo.ViewModels
                 }
             }
 
-            private int ColorState =>
-                Elapsed.TotalMinutes >= 20 ? 2 :
-                Elapsed.TotalMinutes >= 10 ? 1 : 0;
+            private int ColorState => Elapsed.TotalMinutes >= 20 ? 2 : Elapsed.TotalMinutes >= 10 ? 1 : 0;
 
-            public string ElapsedText =>
-                $"{(int)Math.Max(0, Elapsed.TotalHours):00}:{Elapsed.Minutes:00}:{Elapsed.Seconds:00}";
+            public string ElapsedText => $"{(int)Math.Max(0, Elapsed.TotalHours):00}:{Elapsed.Minutes:00}:{Elapsed.Seconds:00}";
 
             private static Brush MakeBrush(string hex) =>
                 new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
@@ -222,6 +217,7 @@ namespace Caupo.ViewModels
             }
 
             public event PropertyChangedEventHandler? PropertyChanged;
+
             protected void OnPropertyChanged([CallerMemberName] string? name = null) =>
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
         }
@@ -290,13 +286,9 @@ namespace Caupo.ViewModels
 
         public event EventHandler? PendingOrdersChanged;
 
-        public DisplayOrder? PendingOrder =>
-            _pendingOrders.Count == 0 ? null : _pendingOrders.Peek();
-
+        public DisplayOrder? PendingOrder => _pendingOrders.Count == 0 ? null : _pendingOrders.Peek();
         public bool HasPendingOrders => _pendingOrders.Count > 0;
-
-        public bool CanUndo =>
-            _undoHistory.Count > 0 && !HasPendingOrders && !_undoInProgress;
+        public bool CanUndo => _undoHistory.Count > 0 && !HasPendingOrders && !_undoInProgress;
 
         private void NotifyPendingOrdersChanged()
         {
@@ -315,9 +307,8 @@ namespace Caupo.ViewModels
             int index = 0;
 
             while (index < Orders.Count &&
-                   (Orders[index].OrderTime < order.OrderTime ||
-                    (Orders[index].OrderTime == order.OrderTime &&
-                     Orders[index].Number < order.Number)))
+                (Orders[index].OrderTime < order.OrderTime ||
+                (Orders[index].OrderTime == order.OrderTime && Orders[index].Number < order.Number)))
             {
                 index++;
             }
@@ -384,11 +375,9 @@ namespace Caupo.ViewModels
 
                 var items = await db.KuhinjaStavke
                     .Where(s => s.IdKuhinje == action.Order.Number &&
-                                action.ItemIds.Contains(s.IdStavke) &&
-                                s.Zavrseno == "DA")
+                        action.ItemIds.Contains(s.IdStavke) && s.Zavrseno == "DA")
                     .ToListAsync();
 
-                // Vraćamo samo stavke koje je završila konkretna akcija.
                 // Djelimičan Undo ne dozvoljavamo.
                 if (items.Count != action.ItemIds.Count)
                 {
@@ -416,12 +405,8 @@ namespace Caupo.ViewModels
                 try
                 {
                     Caupo.MainWindow.Instance?.ShowKitchenNotification(
-                        action.Order.Waiter,
-                        action.Order.TableName,
-                        action.Order.Number,
-                        names,
-                        action.ItemIds,
-                        true);
+                        action.Order.Waiter, action.Order.TableName,
+                        action.Order.Number, names, action.ItemIds, true);
                 }
                 catch (Exception ex)
                 {
@@ -471,28 +456,21 @@ namespace Caupo.ViewModels
 
             FinishSelectionCommand = Register(
                 _ => _ = FinishKeyboardSelectionAsync(),
-                _ => !HasPendingOrders &&
-                     !_finishingKeyboardSelection &&
-                     _selectedOrderNumber.HasValue);
+                _ => !HasPendingOrders && !_finishingKeyboardSelection && _selectedOrderNumber.HasValue);
 
             FinishOrderCommand = Register(
                 p => _ = FinishOrderAsync((DisplayOrder)p!),
-                p => p is DisplayOrder o &&
-                     !HasPendingOrders &&
-                     o.CanFinish &&
-                     Orders.Contains(o));
+                p => p is DisplayOrder o && !HasPendingOrders && o.CanFinish && Orders.Contains(o));
 
             FinishItemCommand = Register(
                 p => _ = FinishItemFromCommandAsync((OrderItem)p!),
-                p => p is OrderItem i &&
-                     !HasPendingOrders &&
-                     i.CanFinish &&
-                     Orders.Any(o => o.Items.Contains(i) && o.CanFinish));
+                p => p is OrderItem i && !HasPendingOrders && i.CanFinish &&
+                    Orders.Any(o => o.Items.Contains(i) && o.CanFinish));
 
             ToggleItemSelectionCommand = Register(
                 p => { if (p is OrderItem item) item.IsMarked = !item.IsMarked; },
                 p => p is OrderItem i && !HasPendingOrders && i.CanFinish &&
-                     Orders.Any(o => o.Items.Contains(i) && o.CanFinish));
+                    Orders.Any(o => o.Items.Contains(i) && o.CanFinish));
 
             UndoCommand = Register(
                 _ => _ = UndoLastFinishAsync(),
@@ -502,10 +480,7 @@ namespace Caupo.ViewModels
                 _ => ConfirmPendingOrder(),
                 _ => HasPendingOrders);
 
-            timer = new DispatcherTimer
-            {
-                Interval = TimeSpan.FromSeconds(1)
-            };
+            timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
 
             timer.Tick += (s, e) =>
             {
@@ -547,10 +522,8 @@ namespace Caupo.ViewModels
                     _selectedItemId = null;
                 }
 
-                if (order != null &&
-                    _selectedItemId.HasValue &&
-                    !order.Items.Any(i =>
-                        i.IdStavke == _selectedItemId.Value && i.CanFinish))
+                if (order != null && _selectedItemId.HasValue &&
+                    !order.Items.Any(i => i.IdStavke == _selectedItemId.Value && i.CanFinish))
                 {
                     _selectedItemId = null;
                 }
@@ -558,19 +531,14 @@ namespace Caupo.ViewModels
 
             foreach (var currentOrder in Orders)
             {
-                bool selectedOrder =
-                    ReferenceEquals(currentOrder, order) && !currentOrder.IsBusy;
+                bool selectedOrder = ReferenceEquals(currentOrder, order) && !currentOrder.IsBusy;
 
-                currentOrder.IsKeyboardSelected =
-                    selectedOrder && !_selectedItemId.HasValue;
+                currentOrder.IsKeyboardSelected = selectedOrder && !_selectedItemId.HasValue;
 
                 foreach (var item in currentOrder.Items)
                 {
-                    item.IsKeyboardSelected =
-                        selectedOrder &&
-                        _selectedItemId.HasValue &&
-                        item.IdStavke == _selectedItemId.Value &&
-                        item.CanFinish;
+                    item.IsKeyboardSelected = selectedOrder && _selectedItemId.HasValue &&
+                        item.IdStavke == _selectedItemId.Value && item.CanFinish;
                 }
             }
         }
@@ -587,8 +555,7 @@ namespace Caupo.ViewModels
                 return;
             }
 
-            int index = available.FindIndex(
-                o => o.Number == _selectedOrderNumber);
+            int index = available.FindIndex(o => o.Number == _selectedOrderNumber);
 
             index = index < 0
                 ? (direction > 0 ? 0 : available.Count - 1)
@@ -603,14 +570,12 @@ namespace Caupo.ViewModels
         private void SelectItem(int direction)
         {
             var order = _selectedOrderNumber.HasValue
-                ? Orders.FirstOrDefault(o =>
-                    o.Number == _selectedOrderNumber.Value && o.CanFinish)
+                ? Orders.FirstOrDefault(o => o.Number == _selectedOrderNumber.Value && o.CanFinish)
                 : null;
 
             if (order == null)
             {
-                order = Orders.FirstOrDefault(o =>
-                    o.CanFinish && o.Items.Any(i => i.CanFinish));
+                order = Orders.FirstOrDefault(o => o.CanFinish && o.Items.Any(i => i.CanFinish));
 
                 if (order == null)
                     return;
@@ -627,14 +592,14 @@ namespace Caupo.ViewModels
                 return;
             }
 
-            int index = available.FindIndex(
-                i => i.IdStavke == _selectedItemId);
+            int index = available.FindIndex(i => i.IdStavke == _selectedItemId);
 
             index = index < 0
                 ? (direction > 0 ? 0 : available.Count - 1)
                 : (index + direction + available.Count) % available.Count;
 
             _selectedItemId = available[index].IdStavke;
+
             RefreshKeyboardSelection();
         }
 
@@ -668,39 +633,26 @@ namespace Caupo.ViewModels
 
         public async Task FinishKeyboardSelectionAsync()
         {
-            if (HasPendingOrders ||
-                _finishingKeyboardSelection ||
-                !_selectedOrderNumber.HasValue)
-            {
+            if (HasPendingOrders || _finishingKeyboardSelection || !_selectedOrderNumber.HasValue)
                 return;
-            }
 
-            var order = Orders.FirstOrDefault(
-                o => o.Number == _selectedOrderNumber.Value);
+            var order = Orders.FirstOrDefault(o => o.Number == _selectedOrderNumber.Value);
 
             if (order == null || !order.CanFinish)
                 return;
 
             OrderItem? item = _selectedItemId.HasValue
-                ? order.Items.FirstOrDefault(
-                    i => i.IdStavke == _selectedItemId.Value)
+                ? order.Items.FirstOrDefault(i => i.IdStavke == _selectedItemId.Value)
                 : null;
 
-            if (_selectedItemId.HasValue &&
-                (item == null || !item.CanFinish))
-            {
+            if (_selectedItemId.HasValue && (item == null || !item.CanFinish))
                 return;
-            }
 
             // Označena grupa ima prednost nad pojedinačnom selekcijom tastature.
             if (order.Items.Any(i => i.IsMarked && i.CanFinish))
                 item = null;
 
-            // Pamtimo redoslijed prije završavanja radi pravilne naredne selekcije.
-            var orderNumbers = Orders
-                .Where(o => o.CanFinish)
-                .Select(o => o.Number)
-                .ToList();
+            var orderNumbers = Orders.Where(o => o.CanFinish).Select(o => o.Number).ToList();
 
             int oldOrderIndex = orderNumbers.IndexOf(order.Number);
             int oldItemIndex = item != null ? order.Items.IndexOf(item) : -1;
@@ -711,13 +663,9 @@ namespace Caupo.ViewModels
             try
             {
                 if (item != null)
-                {
                     await FinishItemAsync(item, order);
-                }
                 else
-                {
                     await FinishOrderAsync(order);
-                }
 
                 if (Orders.Contains(order))
                 {
@@ -732,12 +680,9 @@ namespace Caupo.ViewModels
                         }
                         else
                         {
-                            var nextItem = order.Items
-                                .Skip(oldItemIndex + 1)
-                                .FirstOrDefault(i => i.CanFinish);
+                            var nextItem = order.Items.Skip(oldItemIndex + 1).FirstOrDefault(i => i.CanFinish);
 
-                            nextItem ??= order.Items.FirstOrDefault(
-                                i => i.CanFinish);
+                            nextItem ??= order.Items.FirstOrDefault(i => i.CanFinish);
 
                             _selectedItemId = nextItem?.IdStavke;
                         }
@@ -754,17 +699,12 @@ namespace Caupo.ViewModels
 
                     if (oldOrderIndex >= 0)
                     {
-                        for (int offset = 1;
-                             offset < orderNumbers.Count;
-                             offset++)
+                        for (int offset = 1; offset < orderNumbers.Count; offset++)
                         {
-                            int index =
-                                (oldOrderIndex + offset) % orderNumbers.Count;
-
+                            int index = (oldOrderIndex + offset) % orderNumbers.Count;
                             int candidate = orderNumbers[index];
 
-                            if (Orders.Any(o =>
-                                o.Number == candidate && o.CanFinish))
+                            if (Orders.Any(o => o.Number == candidate && o.CanFinish))
                             {
                                 nextOrderNumber = candidate;
                                 break;
@@ -772,8 +712,7 @@ namespace Caupo.ViewModels
                         }
                     }
 
-                    nextOrderNumber ??= Orders
-                        .FirstOrDefault(o => o.CanFinish)?.Number;
+                    nextOrderNumber ??= Orders.FirstOrDefault(o => o.CanFinish)?.Number;
 
                     _selectedOrderNumber = nextOrderNumber;
                     _selectedItemId = null;
@@ -800,8 +739,7 @@ namespace Caupo.ViewModels
                 using var db = new AppDbContext();
 
                 var headers = await db.Kuhinja.AsNoTracking()
-                    .Where(k => db.KuhinjaStavke.Any(s =>
-                        s.IdKuhinje == k.IdKuhinje && s.Zavrseno == "NE"))
+                    .Where(k => db.KuhinjaStavke.Any(s => s.IdKuhinje == k.IdKuhinje && s.Zavrseno == "NE"))
                     .OrderBy(k => k.Datum)
                     .ThenByDescending(k => k.IdKuhinje)
                     .ToListAsync();
@@ -821,8 +759,7 @@ namespace Caupo.ViewModels
                     OrderTime = h.Datum,
                     Elapsed = DateTime.Now - h.Datum,
                     Items = new ObservableCollection<OrderItem>(
-                        allItems
-                            .Where(s => s.IdKuhinje == h.IdKuhinje)
+                        allItems.Where(s => s.IdKuhinje == h.IdKuhinje)
                             .Select(s => new OrderItem
                             {
                                 IdStavke = s.IdStavke,
@@ -835,9 +772,7 @@ namespace Caupo.ViewModels
 
                 if (!_initialOrdersLoaded)
                 {
-                    foreach (var order in loaded
-                        .OrderBy(o => o.OrderTime)
-                        .ThenBy(o => o.Number))
+                    foreach (var order in loaded.OrderBy(o => o.OrderTime).ThenBy(o => o.Number))
                     {
                         if (!_pendingOrderNumbers.Contains(order.Number))
                             InsertOrderSorted(order);
@@ -850,8 +785,7 @@ namespace Caupo.ViewModels
             }
             catch (Exception ex)
             {
-                Debug.WriteLine(
-                    $"[KUHINJA] Učitavanje nije uspjelo: {ex}");
+                Debug.WriteLine($"[KUHINJA] Učitavanje nije uspjelo: {ex}");
             }
             finally
             {
@@ -896,6 +830,7 @@ namespace Caupo.ViewModels
 
             order.IsBusy = true;
             RefreshCommands();
+
             await _operationGate.WaitAsync();
 
             try
@@ -952,6 +887,7 @@ namespace Caupo.ViewModels
                 var names = remaining.Select(s => $"{s.Kolicina}x  {s.Artikl}").ToList();
 
                 ShowCompletedPopup(order, names, itemIds);
+
                 await SendNotificationAsync(order, names, !hasRemaining);
             }
             catch (Exception ex)
@@ -969,8 +905,7 @@ namespace Caupo.ViewModels
 
         private async Task FinishItemFromCommandAsync(OrderItem item)
         {
-            var order = Orders.FirstOrDefault(
-                o => o.Items.Contains(item));
+            var order = Orders.FirstOrDefault(o => o.Items.Contains(item));
 
             if (order != null)
                 await FinishItemAsync(item, order);
@@ -988,6 +923,7 @@ namespace Caupo.ViewModels
 
             order.IsBusy = true;
             RefreshCommands();
+
             await _operationGate.WaitAsync();
 
             try
@@ -1018,6 +954,7 @@ namespace Caupo.ViewModels
                     return;
 
                 dbItem.Zavrseno = "DA";
+
                 await db.SaveChangesAsync();
 
                 var itemIds = new List<int> { dbItem.IdStavke };
@@ -1035,6 +972,7 @@ namespace Caupo.ViewModels
                     Orders.Remove(order);
 
                 ShowCompletedPopup(order, names, itemIds);
+
                 await SendNotificationAsync(order, names, !hasRemaining);
             }
             catch (Exception ex)
@@ -1061,6 +999,7 @@ namespace Caupo.ViewModels
                 var player = new MediaPlayer();
 
                 player.MediaEnded += (s, e) => player.Close();
+
                 player.MediaFailed += (s, e) =>
                 {
                     Debug.WriteLine(e.ErrorException);
@@ -1095,101 +1034,27 @@ namespace Caupo.ViewModels
         }
 
         // =====================================================
-        // ANDROID NOTIFIKACIJE
+        // ANDROID NOTIFIKACIJE - SIGNALR
         // =====================================================
 
-        private static async Task SendUndoCorrectionAsync(DisplayOrder order, List<string> names)
+        private static Task SendUndoCorrectionAsync(DisplayOrder order, List<string> names)
         {
-            try
-            {
-                string message =
-                    $"ISPRAVKA IZ KUHINJE: Prethodna obavijest o završetku za narudžbu broj {order.Number}, " +
-                    $"{order.TableName}, poslana je greškom. Ponovo je u pripremi: {string.Join(", ", names)}.";
+            string message =
+                $"ISPRAVKA IZ KUHINJE: Prethodna obavijest o završetku za narudžbu broj {order.Number}, " +
+                $"{order.TableName}, poslana je greškom. Ponovo je u pripremi: {string.Join(", ", names)}.";
 
-                var payload = new
-                {
-                    Status = "OK",
-                    Data = new
-                    {
-                        type = "KUHINJA",
-                        orderNumber = order.Number,
-                        tableName = order.TableName,
-                        message
-                    }
-                };
-
-                var session = ClientRegistry.Get(order.Waiter);
-
-                if (session == null)
-                {
-                    Debug.WriteLine($"[KUHINJA] Undo: nema Android sesije za '{order.Waiter}'.");
-                    return;
-                }
-
-                if (session.Client?.Connected != true)
-                {
-                    ClientRegistry.Remove(order.Waiter);
-                    return;
-                }
-
-                var json = JsonSerializer.Serialize(payload) + "\n";
-                var bytes = Encoding.UTF8.GetBytes(json);
-
-                await session.Stream.WriteAsync(bytes, 0, bytes.Length);
-
-                Debug.WriteLine($"[KUHINJA] Android Undo ispravka poslana: {json}");
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"[KUHINJA] Android Undo ispravka nije poslana: {ex}");
-            }
+            return MobileUpdatesService.NotifyKitchenAsync(
+                order.Waiter, order.Number, order.TableName, message, false, true);
         }
 
-        private static async Task SendNotificationAsync(DisplayOrder order, List<string> names, bool complete)
+        private static Task SendNotificationAsync(DisplayOrder order, List<string> names, bool complete)
         {
-            try
-            {
-                var message = complete
-                    ? $"Narudžba broj {order.Number} za {order.TableName} je spremna. Gotovo: {string.Join(", ", names)}"
-                    : $"Za narudžbu broj {order.Number}, {order.TableName}, spremno: {string.Join(", ", names)}";
+            string message = complete
+                ? $"Narudžba broj {order.Number} za {order.TableName} je spremna. Gotovo: {string.Join(", ", names)}"
+                : $"Za narudžbu broj {order.Number}, {order.TableName}, spremno: {string.Join(", ", names)}";
 
-                var payload = new
-                {
-                    Status = "OK",
-                    Data = new
-                    {
-                        type = "KUHINJA",
-                        orderNumber = order.Number,
-                        tableName = order.TableName,
-                        message
-                    }
-                };
-
-                var json = JsonSerializer.Serialize(payload) + "\n";
-                var session = ClientRegistry.Get(order.Waiter);
-
-                if (session == null)
-                {
-                    Debug.WriteLine($"[KUHINJA] Nema Android sesije za '{order.Waiter}'");
-                    return;
-                }
-
-                if (session.Client?.Connected != true)
-                {
-                    ClientRegistry.Remove(order.Waiter);
-                    return;
-                }
-
-                var bytes = Encoding.UTF8.GetBytes(json);
-
-                await session.Stream.WriteAsync(bytes, 0, bytes.Length);
-
-                Debug.WriteLine($"[KUHINJA] Android poruka poslana: {json}");
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"[KUHINJA] Android notifikacija nije poslana: {ex}");
-            }
+            return MobileUpdatesService.NotifyKitchenAsync(
+                order.Waiter, order.Number, order.TableName, message, complete, false);
         }
 
         public event PropertyChangedEventHandler? PropertyChanged;

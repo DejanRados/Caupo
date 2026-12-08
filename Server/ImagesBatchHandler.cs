@@ -1,92 +1,91 @@
-﻿using Caupo.Server;
+﻿using Caupo.Data;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
 using System.IO;
-using System.Text.Json;
 
-public class ImagesBatchHandler : ICommandHandler
+namespace Caupo.Server
 {
-    public async Task<string> HandleAsync(
-        Dictionary<string, string> parameters,
-        ClientSession session)
+    public sealed class ImagesBatchHandler
     {
-        try
+        private readonly LoginHandler _loginHandler;
+
+        public ImagesBatchHandler(LoginHandler loginHandler)
         {
-            if(!parameters.TryGetValue ("filenames", out var filenamesJson))
-            {
-                return JsonSerializer.Serialize (
-                    new ResponseMessage<ImageBatchResponse>
-                    {
-                        Status = "Error",
-                        Data = new ImageBatchResponse
-                        {
-                            Success = false
-                        }
-                    });
-            }
+            _loginHandler = loginHandler;
+        }
 
-            var filenames = JsonSerializer.Deserialize<List<string>> (filenamesJson);
-            if(filenames == null || filenames.Count == 0)
-            {
-                return JsonSerializer.Serialize (
-                    new ResponseMessage<ImageBatchResponse>
-                    {
-                        Status = "OK",
-                        Data = new ImageBatchResponse
-                        {
-                            Success = true
-                        }
-                    });
-            }
+        public void MapEndpoints(WebApplication app)
+        {
+            app.MapPost("/api/v1/slike/batch", GetImagesAsync);
+        }
 
-            var response = new ImageBatchResponse
-            {
-                Success = true
-            };
+        private async Task<IResult> GetImagesAsync(ImageBatchRequest request, HttpContext context, CancellationToken cancellationToken)
+        {
+            if (!_loginHandler.TryGetWorkerId(context, out _))
+                return Results.Unauthorized();
 
-            foreach(var path in filenames.Distinct ())
+            if (request.IdArtikala == null || request.IdArtikala.Length == 0)
+                return Results.Ok(new ImageBatchResponse());
+
+            if (request.IdArtikala.Length > 50)
+                return Results.BadRequest(new { message = "Najviše 50 artikala po zahtjevu." });
+
+            int[] ids = request.IdArtikala.Where(id => id > 0).Distinct().ToArray();
+
+            await using var db = new AppDbContext();
+
+            var artikli = await db.Artikli.AsNoTracking()
+                .Where(a => a.Aktivan && ids.Contains(a.IdArtikla))
+                .Select(a => new { a.IdArtikla, a.Slika })
+                .ToListAsync(cancellationToken);
+
+            var response = new ImageBatchResponse();
+
+            foreach (var artikl in artikli)
             {
-                if(string.IsNullOrWhiteSpace (path) || !File.Exists (path))
+                var image = ImageGetHandler.ResolveImage(artikl.Slika);
+
+                if (image == null)
                     continue;
 
-                var bytes = await File.ReadAllBytesAsync (path);
-                var base64 = Convert.ToBase64String (bytes);
+                byte[] bytes;
 
-                var filename = Path.GetFileName (path);
-
-                response.Images.Add (new ImageBatchItem
+                try
                 {
-                    Filename = filename,
-                    Base64 = base64
+                    bytes = await File.ReadAllBytesAsync(image.Value.Path, cancellationToken);
+                }
+                catch (IOException)
+                {
+                    continue;
+                }
+
+                response.Images.Add(new ImageBatchItem
+                {
+                    IdArtikla = artikl.IdArtikla,
+                    Filename = Path.GetFileName(image.Value.Path),
+                    ContentType = image.Value.ContentType,
+                    Base64 = Convert.ToBase64String(bytes)
                 });
             }
 
-            return JsonSerializer.Serialize (
-                new ResponseMessage<ImageBatchResponse>
-                {
-                    Status = "OK",
-                    Data = response
-                });
+            return Results.Ok(response);
         }
-        catch(Exception ex)
+
+        public sealed record ImageBatchRequest(int[]? IdArtikala);
+
+        public sealed class ImageBatchItem
         {
-            return JsonSerializer.Serialize (
-                new ResponseMessage<string>
-                {
-                    Status = "Error",
-                    Data = ex.Message
-                });
+            public int IdArtikla { get; set; }
+            public string Filename { get; set; } = string.Empty;
+            public string ContentType { get; set; } = string.Empty;
+            public string Base64 { get; set; } = string.Empty;
+        }
+
+        public sealed class ImageBatchResponse
+        {
+            public bool Success { get; set; } = true;
+            public List<ImageBatchItem> Images { get; set; } = new();
         }
     }
-
-    public class ImageBatchItem
-    {
-        public string Filename { get; set; }
-        public string Base64 { get; set; }
-    }
-
-    public class ImageBatchResponse
-    {
-        public bool Success { get; set; }
-        public List<ImageBatchItem> Images { get; set; } = new ();
-    }
-
 }

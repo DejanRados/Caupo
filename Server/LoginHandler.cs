@@ -1,97 +1,102 @@
 ﻿using Caupo.Data;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
-using System.Diagnostics;
-using System.Text.Json;
+using Microsoft.Extensions.Caching.Memory;
+using System.Security.Cryptography;
 
 namespace Caupo.Server
 {
-    public class LoginHandler : ICommandHandler
+    public sealed class LoginHandler
     {
-        private readonly string _connectionString;
+        private readonly IMemoryCache _sessions;
 
-        public LoginHandler(string cs) => _connectionString = cs;
-
-        public async Task<string> HandleAsync(Dictionary<string, string> parameters, ClientSession session)
+        public LoginHandler(IMemoryCache sessions)
         {
-            Debug.WriteLine ("------------- LoginHandler.HandleAsync start -----------");
-
-            if(!parameters.TryGetValue ("pin", out var pin))
-            {
-                return JsonSerializer.Serialize (new
-                {
-                    Status = "OK",
-                    Data = new { success = false, message = "Parametar PIN nedostaje" }
-                });
-            }
-
-            Debug.WriteLine ("------------- LoginHandler dobija PIN: " + pin);
-
-            try
-            {
-                using var db = new AppDbContext ();
-
-                var radnik = await db.Radnici
-                                     .Where (r => r.Lozinka == pin)
-                                     .Select (r => new { r.Radnik })
-                                     .FirstOrDefaultAsync ();
-
-                if(radnik == null)
-                {
-                    Debug.WriteLine ("------------- LoginHandler: Pogrešna lozinka");
-                    return JsonSerializer.Serialize (new
-                    {
-                        Status = "OK",
-                        Data = new { success = false, message = "Pogrešna lozinka" }
-                    });
-                }
-
-                if(string.IsNullOrWhiteSpace (radnik.Radnik))
-                {
-                    Debug.WriteLine ("[LoginHandler] Radnik.Radnik je null ili prazan!");
-                    return JsonSerializer.Serialize (new
-                    {
-                        Status = "OK",
-                        Data = new { success = false, message = "Pogrešan korisnik" }
-                    });
-                }
-
-                Debug.WriteLine ("------------- LoginHandler: Login uspješan - " + radnik.Radnik);
-
-                // ⚡ Registrujemo session nakon provjere da DeviceId nije null
-                session.DeviceId = radnik.Radnik; // userId = radnik
-
-                // Debug prije registracije
-                Debug.WriteLine ($"[LoginHandler] Session.DeviceId postavljen na: '{session.DeviceId}'");
-                Debug.WriteLine ($"[LoginHandler] Session.Client.Connected: {session.Client?.Connected}");
-
-                // Registracija sesije
-                ClientRegistry.Register (session);
-
-                // Potvrda registracije
-                Debug.WriteLine ($"[LoginHandler] Klijent registrovan u ClientRegistry: DeviceId='{session.DeviceId}'");
-
-                // Prikaži sve registrovanje klijente
-                ClientRegistry.ListAll ();
-
-                return JsonSerializer.Serialize (new
-                {
-                    Status = "OK",
-                    Data = new
-                    {
-                        success = true,
-                        radnik = new { Radnik = radnik.Radnik }
-                    }
-                });
-            }
-            catch(Exception ex)
-            {
-                Debug.WriteLine ($"[LoginHandler] Greška: {ex}");
-                return JsonSerializer.Serialize (new
-                {
-                    Status = "OK",
-                    Data = new { success = false, message = "Greška pri login" }
-                });
-            }
+            _sessions = sessions;
         }
+
+        public void MapEndpoints(WebApplication app)
+        {
+            app.MapPost("/api/v1/login", LoginAsync).RequireRateLimiting("login");
+            app.MapPost("/api/v1/logout", Logout);
+            app.MapGet("/api/v1/me", MeAsync);
+        }
+
+        private async Task<IResult> LoginAsync(LoginRequest request, CancellationToken cancellationToken)
+        {
+            if (string.IsNullOrWhiteSpace(request.Pin))
+                return Results.BadRequest(new { message = "Unesite lozinku." });
+
+            await using var db = new AppDbContext();
+
+            var radnik = await db.Radnici.AsNoTracking()
+                .Where(r => r.Lozinka == request.Pin)
+                .Select(r => new { r.IdRadnika, r.Radnik, r.Dozvole })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (radnik == null)
+                return Results.Json(new { message = "Pogrešna lozinka." }, statusCode: 401);
+
+            string token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+
+            _sessions.Set($"session:{token}", radnik.IdRadnika, TimeSpan.FromHours(12));
+
+            return Results.Ok(new { token, radnik.IdRadnika, radnik.Radnik, radnik.Dozvole });
+        }
+
+        private IResult Logout(HttpContext context)
+        {
+            string? token = GetToken(context);
+
+            if (token == null || !TryGetWorkerId(token, out _))
+                return Results.Unauthorized();
+
+            _sessions.Remove($"session:{token}");
+
+            return Results.Ok(new { message = "Uspješno ste odjavljeni." });
+        }
+
+        private async Task<IResult> MeAsync(HttpContext context, CancellationToken cancellationToken)
+        {
+            if (!TryGetWorkerId(context, out int idRadnika))
+                return Results.Unauthorized();
+
+            await using var db = new AppDbContext();
+
+            var radnik = await db.Radnici.AsNoTracking()
+                .Where(r => r.IdRadnika == idRadnika)
+                .Select(r => new { r.IdRadnika, r.Radnik, r.Dozvole })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            return radnik == null ? Results.Unauthorized() : Results.Ok(radnik);
+        }
+
+        public bool TryGetWorkerId(HttpContext context, out int idRadnika)
+        {
+            return TryGetWorkerId(GetToken(context), out idRadnika);
+        }
+
+        internal bool TryGetWorkerId(string? token, out int idRadnika)
+        {
+            idRadnika = 0;
+
+            return token?.Length == 64 && _sessions.TryGetValue($"session:{token}", out idRadnika);
+        }
+
+        internal static string? GetToken(HttpContext context)
+        {
+            string authorization = context.Request.Headers.Authorization.ToString();
+
+            if (!authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            string token = authorization[7..].Trim();
+
+            return token.Length == 64 ? token : null;
+        }
+
+        public sealed record LoginRequest(string? Pin);
     }
 }

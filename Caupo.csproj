@@ -14,11 +14,21 @@
     <SupportedOSPlatformVersion>7.0</SupportedOSPlatformVersion>
   </PropertyGroup>
 
+	<ItemGroup>
+		<FrameworkReference Include="Microsoft.AspNetCore.App" />
+	</ItemGroup>
+
   <ItemGroup>
     <Compile Remove="Fiscal\FiskalniRacun.cs" />
     <Compile Remove="Fiscal\PrintRacunHrvatska.cs" />
     <Compile Remove="Fiscal\racun_hr.cs" />
     <Compile Remove="Helpers\TextImageMapper.cs" />
+    <Compile Remove="Server\ClientRegistry.cs" />
+    <Compile Remove="Server\ClientSession.cs" />
+    <Compile Remove="Server\CommandDispatcher.cs" />
+    <Compile Remove="Server\ICommandHandler.cs" />
+    <Compile Remove="Server\Messages.cs" />
+    <Compile Remove="Server\TcpIpServer.cs" />
     <Compile Remove="Views\LicencePage.xaml.cs" />
   </ItemGroup>
 

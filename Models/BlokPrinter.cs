@@ -17,7 +17,7 @@ namespace Caupo.Models
         private const string Sank = "Sank";
 
         private readonly List<RacunStavka> _stavke;
-        private readonly string? _konobar = Globals.ulogovaniKorisnik.Radnik;
+        private readonly string? _konobar;
         private readonly string _firma = Settings.Default.Firma;
         private readonly string _adresa = Settings.Default.Adresa;
         private readonly string _grad = Settings.Default.Mjesto;
@@ -33,11 +33,17 @@ namespace Caupo.Models
         private DateTime _datumBloka;
 
         public BlokPrinter(List<RacunStavka> stavke, string vrstaBloka, string sto, string imeStola)
+            : this(stavke, vrstaBloka, sto, imeStola, Globals.ulogovaniKorisnik?.Radnik)
+        {
+        }
+
+        public BlokPrinter(List<RacunStavka> stavke, string vrstaBloka, string sto, string imeStola, string? konobar)
         {
             _stavke = stavke ?? throw new ArgumentNullException(nameof(stavke));
             _vrstaBloka = vrstaBloka;
             _sto = sto;
             _imeStola = imeStola;
+            _konobar = konobar;
 
             if (_vrstaBloka != Kuhinja && _vrstaBloka != Sank)
                 throw new ArgumentException($"Nepoznata vrsta bloka: {_vrstaBloka}", nameof(vrstaBloka));
@@ -100,10 +106,7 @@ namespace Caupo.Models
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
 
-            return (
-                novaKuhinja.IdKuhinje,
-                spremljeneStavke.Select(s => s.IdStavke).ToList()
-            );
+            return (novaKuhinja.IdKuhinje, spremljeneStavke.Select(s => s.IdStavke).ToList());
         }
 
         private async Task<int> InsertSankAsync()
@@ -145,16 +148,16 @@ namespace Caupo.Models
 
         public async Task Print()
         {
-            if (_stavke.Count == 0)
-            {
-                Debug.WriteLine("[BLOK] Nema stavki za obradu.");
-                return;
-            }
-
-            _datumBloka = DateTime.Now;
-
             try
             {
+                if (_stavke.Count == 0)
+                {
+                    Debug.WriteLine("[BLOK] Nema stavki za obradu.");
+                    return;
+                }
+
+                _datumBloka = DateTime.Now;
+
                 string? printer = _vrstaBloka == Kuhinja ? _printerKuhinja : _printerSank;
 
                 if (_vrstaBloka == Kuhinja)
@@ -170,14 +173,10 @@ namespace Caupo.Models
                 }
 
                 if (!PrinterExists(printer))
-                {
                     throw new InvalidOperationException($"Printer '{printer}' nije pronađen među instaliranim printerima.");
-                }
 
                 if (_vrstaBloka == Sank)
-                {
                     _brojBloka = await InsertSankAsync();
-                }
 
                 int brojKopija = GetBrojKopijaBloka();
 
@@ -203,52 +202,49 @@ namespace Caupo.Models
 
         public void Reprint()
         {
-            if (_stavke.Count == 0)
+            try
             {
-                Debug.WriteLine("[BLOK] Nema stavki za ponovno štampanje.");
-                return;
+                if (_stavke.Count == 0)
+                {
+                    Debug.WriteLine("[BLOK] Nema stavki za ponovno štampanje.");
+                    return;
+                }
+
+                string? printer = _vrstaBloka == Kuhinja ? _printerKuhinja : _printerSank;
+
+                if (string.IsNullOrWhiteSpace(printer))
+                    throw new InvalidOperationException($"Printer za '{_vrstaBloka}' nije podešen.");
+
+                if (!PrinterExists(printer))
+                    throw new InvalidOperationException($"Printer '{printer}' nije pronađen među instaliranim printerima.");
+
+                Debug.WriteLine($"[BLOK] Ponovno štampanje. Vrsta={_vrstaBloka}, Broj={_brojBloka}");
+
+                if (_logo == null)
+                    LoadLogo();
+
+                PrintDocument(printer, 1);
             }
-
-            string? printer = _vrstaBloka == Kuhinja
-                ? _printerKuhinja
-                : _printerSank;
-
-            if (string.IsNullOrWhiteSpace(printer))
-                throw new InvalidOperationException(
-                    $"Printer za '{_vrstaBloka}' nije podešen.");
-
-            if (!PrinterExists(printer))
-                throw new InvalidOperationException(
-                    $"Printer '{printer}' nije pronađen među instaliranim printerima.");
-
-            Debug.WriteLine(
-                $"[BLOK] Ponovno štampanje. Vrsta={_vrstaBloka}, Broj={_brojBloka}");
-
-            PrintDocument(printer, 1);
+            finally
+            {
+                _logo?.Dispose();
+                _logo = null;
+            }
         }
 
-
-        public static BlokPrinter FromSankBlock(
-    TblSank blok,
-    List<TblSankStavke> stavke)
+        public static BlokPrinter FromSankBlock(TblSank blok, List<TblSankStavke> stavke)
         {
-            var racunStavke = stavke
-                .Select(x => new RacunStavka
-                {
-                    Name = x.Artikl,
-                    Sifra = x.Sifra,
-                    Note = x.Note,
-                    Quantity = x.Kolicina,
-                    UnitPrice = x.Cijena,
-                    Proizvod = 0
-                })
-                .ToList();
+            var racunStavke = stavke.Select(x => new RacunStavka
+            {
+                Name = x.Artikl,
+                Sifra = x.Sifra,
+                Note = x.Note,
+                Quantity = x.Kolicina,
+                UnitPrice = x.Cijena,
+                Proizvod = 0
+            }).ToList();
 
-            var printer = new BlokPrinter(
-                racunStavke,
-                Sank,
-                blok.Sto ?? "0",
-                blok.NazivStola ?? "");
+            var printer = new BlokPrinter(racunStavke, Sank, blok.Sto ?? "0", blok.NazivStola ?? "", blok.Radnik);
 
             printer._brojBloka = blok.IdSanka;
             printer._datumBloka = blok.Datum;
@@ -256,31 +252,26 @@ namespace Caupo.Models
             return printer;
         }
 
-        public static BlokPrinter FromKuhinjaBlock( TblKuhinja blok, List<TblKuhinjaStavke> stavke)
+        public static BlokPrinter FromKuhinjaBlock(TblKuhinja blok, List<TblKuhinjaStavke> stavke)
         {
-            var racunStavke = stavke
-                .Select(x => new RacunStavka
-                {
-                    Name = x.Artikl,
-                    Sifra = x.Sifra,
-                    Note = x.Note,
-                    Quantity = x.Kolicina,
-                    UnitPrice = x.Cijena,
-                    Proizvod = 1
-                })
-                .ToList();
+            var racunStavke = stavke.Select(x => new RacunStavka
+            {
+                Name = x.Artikl,
+                Sifra = x.Sifra,
+                Note = x.Note,
+                Quantity = x.Kolicina,
+                UnitPrice = x.Cijena,
+                Proizvod = 1
+            }).ToList();
 
-            var printer = new BlokPrinter(
-                racunStavke,
-                Kuhinja,
-                blok.Sto ?? "0",
-                blok.NazivStola ?? "");
+            var printer = new BlokPrinter(racunStavke, Kuhinja, blok.Sto ?? "0", blok.NazivStola ?? "", blok.Radnik);
 
             printer._brojBloka = blok.IdKuhinje;
             printer._datumBloka = blok.Datum;
 
             return printer;
         }
+
         private async Task ProcessKitchenAsync()
         {
             var rezultat = await InsertKuhinjaAsync();
@@ -314,8 +305,7 @@ namespace Caupo.Models
 
         private static bool PrinterExists(string printer)
         {
-            return PrinterSettings.InstalledPrinters
-                .Cast<string>()
+            return PrinterSettings.InstalledPrinters.Cast<string>()
                 .Any(p => p.Equals(printer, StringComparison.OrdinalIgnoreCase));
         }
 
@@ -421,7 +411,6 @@ namespace Caupo.Models
             DrawCentered(g, $"Konobar: {_konobar}", font, left, width, ref y, lineHeight);
 
             y += 5;
-
             DrawLine(g, left, width, ref y);
 
             int colArtikl = left;
@@ -437,7 +426,6 @@ namespace Caupo.Models
             DrawRightAligned(g, "Iznos", bold, colIznosRight, y);
 
             y += lineHeight;
-
             DrawLine(g, left, width, ref y);
 
             foreach (var item in _stavke)
@@ -464,7 +452,6 @@ namespace Caupo.Models
             }
 
             y += 5;
-
             DrawLine(g, left, width, ref y);
 
             decimal total = _stavke.Sum(s => (s.UnitPrice ?? 0m) * (s.Quantity ?? 0m));
@@ -538,12 +525,14 @@ namespace Caupo.Models
         private static void DrawCenteredAt(Graphics g, string text, Font font, float centerX, float y)
         {
             SizeF size = g.MeasureString(text, font);
+
             g.DrawString(text, font, Brushes.Black, centerX - size.Width / 2f, y);
         }
 
         private static void DrawRightAligned(Graphics g, string text, Font font, float right, float y)
         {
             SizeF size = g.MeasureString(text, font);
+
             g.DrawString(text, font, Brushes.Black, right - size.Width, y);
         }
 

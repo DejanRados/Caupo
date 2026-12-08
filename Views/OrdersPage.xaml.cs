@@ -15,6 +15,8 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
+using static Caupo.Services.OrdersService;
+using System.Windows.Threading;
 
 namespace Caupo.Views
 {
@@ -32,6 +34,9 @@ namespace Caupo.Views
         private bool _isCreatingRoom;
         private readonly OrdersViewModel ordersViewModel;
 
+        private readonly DispatcherTimer _occupiedTablesTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+        private readonly SemaphoreSlim _occupiedTablesGate = new(1, 1);
+        private bool _occupiedTablesRefreshing;
 
         private Popup? tableFloatingPopup;
         private TableFloatingMenuBar? tableFloatingMenu;
@@ -71,6 +76,8 @@ namespace Caupo.Views
             DataContext = ordersViewModel;
 
             InitializeComponent();
+
+            _occupiedTablesTimer.Tick += OccupiedTablesTimer_Tick;
 
             Unloaded += OrdersPage_Unloaded;
         }
@@ -871,41 +878,31 @@ namespace Caupo.Views
 
             CloseTableOrderMenu();
 
-            bool authenticated = await AuthenticateWaiterTransferAsync(e.WaiterId, e.WaiterName);
-
-            if (!authenticated)
-            {
-                CancelChangeWaiterStatus();
-                return;
-            }
-
             try
             {
-                await using var db = new AppDbContext();
+                var konobar = Globals.ulogovaniKorisnik
+                    ?? throw new InvalidOperationException("Konobar nije prijavljen.");
 
-                var stavke = await db.NarudzbeStavke
-                    .Where(x => x.IdNarudzbe == tableId && x.Sala == room)
-                    .ToListAsync();
+                string? targetPin = await AuthenticateWaiterTransferAsync(e.WaiterId, e.WaiterName);
 
-                if (stavke.Count == 0)
+                if (targetPin == null)
                 {
-                    ShowMessage("GREŠKA", "Narudžba više ne postoji.");
                     CancelChangeWaiterStatus();
-                    await UpdateOccupiedTables();
                     return;
                 }
 
-                string targetWaiterId = e.WaiterId.ToString();
-
-                foreach (var stavka in stavke)
-                    stavka.Konobar = targetWaiterId;
-
-                await db.SaveChangesAsync();
-
-                DatabaseBackupService.StartBackup(Globals.CurrentDbPath);
+                var result = await OrdersService.ChangeWaiterAsync(
+                    room, tableId, konobar.IdRadnika, e.WaiterId, targetPin);
 
                 CancelChangeWaiterStatus();
+
                 await UpdateOccupiedTables();
+
+                if (!result.Success)
+                {
+                    ShowMessage("GREŠKA", result.Message);
+                    return;
+                }
 
                 ShowMessage("OBAVJEŠTENJE", $"{tableName} je uspješno prebačen konobaru {e.WaiterName}.");
             }
@@ -917,7 +914,7 @@ namespace Caupo.Views
             }
         }
 
-        private async Task<bool> AuthenticateWaiterTransferAsync(int waiterId, string waiterName)
+        private async Task<string?> AuthenticateWaiterTransferAsync(int waiterId, string waiterName)
         {
             const int maxPokusaja = 3;
             int pokusaj = 0;
@@ -932,7 +929,7 @@ namespace Caupo.Views
                 input.InputTitle.Text = $"Unesite PIN konobara {waiterName}";
 
                 if (input.ShowDialog() != true)
-                    return false;
+                    return null;
 
                 string pin = input.result?.Trim() ?? string.Empty;
 
@@ -944,7 +941,7 @@ namespace Caupo.Views
                 bool valid = await db.Radnici.AnyAsync(x => x.IdRadnika == waiterId && x.Lozinka == pin);
 
                 if (valid)
-                    return true;
+                    return pin;
 
                 pokusaj++;
 
@@ -952,22 +949,18 @@ namespace Caupo.Views
 
                 if (preostalo == 0)
                 {
-                    ShowMessage(
-                        "GREŠKA",
-                        $"Pogrešan PIN.{Environment.NewLine}Nemate dozvolu za prebacivanje narudžbe drugom konobaru.");
+                    ShowMessage("GREŠKA", $"Pogrešan PIN.{Environment.NewLine}Nemate dozvolu za prebacivanje narudžbe drugom konobaru.");
 
                     CancelChangeWaiterStatus();
                     PageNavigator.NavigateWithFade(new HomePage());
 
-                    return false;
+                    return null;
                 }
 
-                ShowMessage(
-                    "GREŠKA",
-                    $"Pogrešan PIN.{Environment.NewLine}Preostalo pokušaja: {preostalo}.");
+                ShowMessage("GREŠKA", $"Pogrešan PIN.{Environment.NewLine}Preostalo pokušaja: {preostalo}.");
             }
 
-            return false;
+            return null;
         }
 
         private void CancelChangeWaiterStatus()
@@ -1018,10 +1011,8 @@ namespace Caupo.Views
 
         private async Task MergeTablesAsync(TableButton targetButton)
         {
-            if (!_isSelectingMergeTarget ||
-                _mergeSourceTableId == null ||
-                string.IsNullOrWhiteSpace(_mergeSourceRoom) ||
-                string.IsNullOrWhiteSpace(_mergeSourceWaiterId))
+            if (!_isSelectingMergeTarget || _mergeSourceTableId == null ||
+                string.IsNullOrWhiteSpace(_mergeSourceRoom) || string.IsNullOrWhiteSpace(_mergeSourceWaiterId))
                 return;
 
             if (!int.TryParse(targetButton.Tag?.ToString(), out int targetTableId))
@@ -1053,60 +1044,42 @@ namespace Caupo.Views
                 return;
             }
 
-            if (string.IsNullOrWhiteSpace(targetButton.WaiterId))
+            if (!int.TryParse(targetButton.WaiterId, out int targetWaiterId))
             {
                 ShowMessage("GREŠKA", $"Nije moguće odrediti konobara za {targetTableName}.");
                 return;
             }
 
-            string targetWaiterId = targetButton.WaiterId;
-
             try
             {
-                await using var db = new AppDbContext();
+                var konobar = Globals.ulogovaniKorisnik
+                    ?? throw new InvalidOperationException("Konobar nije prijavljen.");
 
-                var targetStavke = await db.NarudzbeStavke
-                    .Where(x => x.IdNarudzbe == targetTableId && x.Sala == targetRoom)
-                    .ToListAsync();
+                int sourceTableId = _mergeSourceTableId.Value;
+                string sourceRoom = _mergeSourceRoom;
 
-                if (targetStavke.Count == 0)
+                string? targetPin = null;
+
+                if (konobar.IdRadnika != targetWaiterId)
                 {
-                    ShowMessage("GREŠKA", $"{targetTableName} više nema otvorenu narudžbu.");
-                    CancelMergeTableSelection();
-                    await UpdateOccupiedTables();
-                    return;
-                }
+                    targetPin = await AuthenticateTargetWaiterAsync(targetWaiterId.ToString(), targetButton.Waiter);
 
-                var sourceStavke = await db.NarudzbeStavke
-                    .Where(x => x.IdNarudzbe == _mergeSourceTableId.Value && x.Sala == _mergeSourceRoom)
-                    .ToListAsync();
-
-                if (sourceStavke.Count == 0)
-                {
-                    ShowMessage("GREŠKA", "Narudžba koju želite spojiti više ne postoji.");
-                    CancelMergeTableSelection();
-                    await UpdateOccupiedTables();
-                    return;
-                }
-
-                if (_mergeSourceWaiterId != targetWaiterId)
-                {
-                    bool authenticated = await AuthenticateTargetWaiterAsync(targetWaiterId, targetButton.Waiter);
-
-                    if (!authenticated)
+                    if (targetPin == null)
                         return;
                 }
 
-                foreach (var stavka in sourceStavke)
+                var result = await OrdersService.ChangeTableAsync(
+                    sourceRoom, sourceTableId,
+                    targetRoom, targetTableId,
+                    konobar.IdRadnika, true, targetWaiterId, targetPin);
+
+                if (!result.Success)
                 {
-                    stavka.IdNarudzbe = targetTableId;
-                    stavka.Sala = targetRoom;
-                    stavka.Konobar = targetWaiterId;
+                    ShowMessage("GREŠKA", result.Message);
+                    CancelMergeTableSelection();
+                    await UpdateOccupiedTables();
+                    return;
                 }
-
-                await db.SaveChangesAsync();
-
-                DatabaseBackupService.StartBackup(Globals.CurrentDbPath);
 
                 CancelMergeTableSelection();
 
@@ -1116,23 +1089,31 @@ namespace Caupo.Views
                 ordersViewModel.Sala = targetRoom;
                 ordersViewModel.ImeStola = targetTableName;
 
-                var page = new OrderPage(ordersViewModel.IdStola, ordersViewModel.ImeStola, ordersViewModel.Sala, ordersViewModel.StavkeRacuna, false);
+                var page = new OrderPage(
+                    ordersViewModel.IdStola, ordersViewModel.ImeStola,
+                    ordersViewModel.Sala, ordersViewModel.StavkeRacuna, false);
+
+                if (page.DataContext is OrderViewModel vm && targetWaiterId != konobar.IdRadnika)
+                    vm.AuthorizedOwnerId = targetWaiterId;
+
                 PageNavigator.NavigateWithFade(page);
             }
             catch (Exception ex)
             {
                 Debug.WriteLine("[ORDERS] Greška pri spajanju stolova: " + ex);
+
                 CancelMergeTableSelection();
+
                 ShowMessage("GREŠKA", $"Narudžbe nije moguće spojiti:{Environment.NewLine}{ex.Message}");
             }
         }
 
-        private async Task<bool> AuthenticateTargetWaiterAsync(string targetWaiterId, string? targetWaiterName)
+        private async Task<string?> AuthenticateTargetWaiterAsync(string targetWaiterId, string? targetWaiterName)
         {
             if (!int.TryParse(targetWaiterId, out int idRadnika))
             {
                 ShowMessage("GREŠKA", "Konobar ciljnog stola nema ispravan identifikator.");
-                return false;
+                return null;
             }
 
             const int maxPokusaja = 3;
@@ -1152,7 +1133,7 @@ namespace Caupo.Views
                 if (input.ShowDialog() != true)
                 {
                     CancelMergeTableSelection();
-                    return false;
+                    return null;
                 }
 
                 string pin = input.result?.Trim() ?? string.Empty;
@@ -1165,7 +1146,7 @@ namespace Caupo.Views
                 bool valid = await db.Radnici.AnyAsync(x => x.IdRadnika == idRadnika && x.Lozinka == pin);
 
                 if (valid)
-                    return true;
+                    return pin;
 
                 pokusaj++;
 
@@ -1173,22 +1154,18 @@ namespace Caupo.Views
 
                 if (preostalo == 0)
                 {
-                    ShowMessage(
-                        "GREŠKA",
-                        $"Pogrešan PIN.{Environment.NewLine}Nemate dozvolu za spajanje ovih stolova.");
+                    ShowMessage("GREŠKA", $"Pogrešan PIN.{Environment.NewLine}Nemate dozvolu za spajanje ovih stolova.");
 
                     CancelMergeTableSelection();
-
                     PageNavigator.NavigateWithFade(new HomePage());
 
-                    return false;
+                    return null;
                 }
-                ShowMessage(
-                    "GREŠKA",
-                    $"Pogrešan PIN.{Environment.NewLine}Preostalo pokušaja: {preostalo}.");
+
+                ShowMessage("GREŠKA", $"Pogrešan PIN.{Environment.NewLine}Preostalo pokušaja: {preostalo}.");
             }
 
-            return false;
+            return null;
         }
 
         private void CancelMergeTableSelection()
@@ -1273,40 +1250,20 @@ namespace Caupo.Views
 
             try
             {
-                await using var db = new AppDbContext();
+                var konobar = Globals.ulogovaniKorisnik
+                    ?? throw new InvalidOperationException("Konobar nije prijavljen.");
 
-                bool targetOccupied = await db.NarudzbeStavke
-                    .AnyAsync(x => x.IdNarudzbe == targetTableId && x.Sala == targetRoom);
+                var result = await OrdersService.ChangeTableAsync(
+                    _moveSourceRoom, _moveSourceTableId.Value,
+                    targetRoom, targetTableId, konobar.IdRadnika, false);
 
-                if (targetOccupied)
+                if (!result.Success)
                 {
-                    ShowMessage("GREŠKA", $"{targetTableName} je u međuvremenu zauzet.");
+                    ShowMessage("GREŠKA", result.Message);
                     CancelMoveTableSelection();
                     await UpdateOccupiedTables();
                     return;
                 }
-
-                var stavke = await db.NarudzbeStavke
-                    .Where(x => x.IdNarudzbe == _moveSourceTableId.Value && x.Sala == _moveSourceRoom)
-                    .ToListAsync();
-
-                if (stavke.Count == 0)
-                {
-                    ShowMessage("GREŠKA", "Narudžba više ne postoji.");
-                    CancelMoveTableSelection();
-                    await UpdateOccupiedTables();
-                    return;
-                }
-
-                foreach (var stavka in stavke)
-                {
-                    stavka.IdNarudzbe = targetTableId;
-                    stavka.Sala = targetRoom;
-                }
-
-                await db.SaveChangesAsync();
-
-                DatabaseBackupService.StartBackup(Globals.CurrentDbPath);
 
                 CancelMoveTableSelection();
 
@@ -1659,11 +1616,7 @@ namespace Caupo.Views
 
             try
             {
-                var options = new JsonSerializerOptions
-                {
-                    WriteIndented = true
-                };
-
+                var options = new JsonSerializerOptions { WriteIndented = true };
                 var allTabs = new List<CanvasTabInfo>();
 
                 foreach (var item in tabControl.Items)
@@ -1699,7 +1652,7 @@ namespace Caupo.Views
                             Y = y,
                             Width = child.Width,
                             Height = child.Height,
-                            Text = child.TableName,
+                            Text = child.TableName
                         });
                     }
 
@@ -1707,7 +1660,7 @@ namespace Caupo.Views
                 }
 
                 string json = JsonSerializer.Serialize(allTabs, options);
-                string filePath = Path.GetFullPath("buttons.json");
+                string filePath = OrdersService.LayoutPath;
                 string tempPath = filePath + ".tmp";
                 string backupPath = filePath + ".bak";
 
@@ -1717,8 +1670,10 @@ namespace Caupo.Views
                     File.Replace(tempPath, filePath, backupPath, true);
                 else
                     File.Move(tempPath, filePath);
+
                 _hasUnsavedChanges = false;
                 SetLayoutEditMode(false);
+
                 ShowMessage("OBAVJEŠTENJE", "Uspješno ste spremili raspored stolova.");
             }
             catch (Exception ex)
@@ -1732,64 +1687,49 @@ namespace Caupo.Views
             }
         }
 
+
         private void LoadLayoutJson()
         {
-            string filePath = "buttons.json";
-
-            Debug.WriteLine("🔹 Starting LoadLayoutJson...");
-
-            if (!File.Exists(filePath))
-            {
-                Debug.WriteLine($"⚠ File '{filePath}' not found. Creating new default layout...");
-
-                LoadedSalaConfig = new List<CanvasTabInfo>
-                {
-                    new CanvasTabInfo
-                    {
-                        TabHeader = "Sala 1",
-                        Name = $"sala_{Guid.NewGuid():N}",
-                        Buttons = new List<ButtonInfo>()
-                    }
-                };
-
-                string defaultJson = JsonSerializer.Serialize(
-                    LoadedSalaConfig,
-                    new JsonSerializerOptions
-                    {
-                        WriteIndented = true
-                    });
-
-                File.WriteAllText(filePath, defaultJson);
-
-                Debug.WriteLine("✅ Created default buttons.json:");
-                Debug.WriteLine(defaultJson);
-                return;
-            }
+            Debug.WriteLine("[ORDERS] Učitavam raspored sala i stolova.");
 
             try
             {
-                Debug.WriteLine($"🔹 Loading file '{filePath}'...");
+                var layout = OrdersService.LoadLayout();
 
-                string json = File.ReadAllText(filePath);
-                Debug.WriteLine("📄 File content:");
-                Debug.WriteLine(json);
-
-
-
-                LoadedSalaConfig = JsonSerializer.Deserialize<List<CanvasTabInfo>>(json) ?? new List<CanvasTabInfo>();
-
-                Debug.WriteLine($"✅ Successfully loaded {LoadedSalaConfig.Count} tab(s).");
-
-                foreach (var tab in LoadedSalaConfig)
+                if (layout == null)
                 {
-                    Debug.WriteLine($"-- Tab: {tab.TabHeader} ({tab.Name})");
-                    Debug.WriteLine($"-- Buttons count: {tab.Buttons?.Count ?? 0}");
+                    LoadedSalaConfig = new List<CanvasTabInfo>
+            {
+                new CanvasTabInfo
+                {
+                    TabHeader = "Sala 1",
+                    Name = $"sala_{Guid.NewGuid():N}",
+                    Buttons = new List<ButtonInfo>()
+                }
+            };
 
-                    if (tab.Buttons != null)
-                    {
-                        foreach (var btn in tab.Buttons)
-                            Debug.WriteLine($"---- Button: {btn.Text}, ID: {btn.ID}, X: {btn.X}, Y: {btn.Y}, Width: {btn.Width}, Height: {btn.Height}");
-                    }
+                    string defaultJson = JsonSerializer.Serialize(LoadedSalaConfig,
+                        new JsonSerializerOptions { WriteIndented = true });
+
+                    File.WriteAllText(OrdersService.LayoutPath, defaultJson);
+
+                    Debug.WriteLine("[ORDERS] Kreiran podrazumijevani raspored stolova.");
+                    return;
+                }
+
+                LoadedSalaConfig = layout;
+
+                Debug.WriteLine($"[ORDERS] Učitano sala: {LoadedSalaConfig.Count}.");
+
+                foreach (var sala in LoadedSalaConfig)
+                {
+                    Debug.WriteLine($"[ORDERS] Sala: {sala.TabHeader} ({sala.Name}), stolova: {sala.Buttons?.Count ?? 0}");
+
+                    if (sala.Buttons == null)
+                        continue;
+
+                    foreach (var btn in sala.Buttons)
+                        Debug.WriteLine($"[ORDERS] Sto: {btn.Text}, ID: {btn.ID}, X: {btn.X}, Y: {btn.Y}, Width: {btn.Width}, Height: {btn.Height}");
                 }
             }
             catch (JsonException ex)
@@ -1806,24 +1746,8 @@ namespace Caupo.Views
             }
         }
 
-        public class CanvasTabInfo
-        {
-            public string TabHeader { get; set; } = string.Empty;
-            public string Name { get; set; } = string.Empty;
 
-            public List<ButtonInfo> Buttons { get; set; } = new();
-        }
 
-        public class ButtonInfo
-        {
-            public int ID { get; set; }
-            public double X { get; set; }
-            public double Y { get; set; }
-            public double Width { get; set; }
-            public double Height { get; set; }
-            public string? Text { get; set; }
-
-        }
 
         #endregion
 
@@ -1913,50 +1837,83 @@ namespace Caupo.Views
 
         #region Occupied Tables
 
-        private async Task UpdateOccupiedTables()
+        private async Task UpdateOccupiedTables(bool onlyIfChanged = false)
         {
-            var zauzeti = await ordersViewModel.LoadOccupiedTablesAsync();
-            var mapa = zauzeti.ToDictionary(x => (x.IdStola, x.Sala));
+            await _occupiedTablesGate.WaitAsync();
 
-
-
-
-            foreach (var tab in tabControl.Items.OfType<TabItem>())
+            try
             {
-                if (tab.Name == "TabAdd" || tab.Content is not Canvas canvas)
-                    continue;
+                var zauzeti = await ordersViewModel.LoadOccupiedTablesAsync();
+                var mapa = zauzeti.ToDictionary(x => (x.IdStola, x.Sala));
 
-                foreach (var btn in canvas.Children.OfType<TableButton>())
+                foreach (var tab in tabControl.Items.OfType<TabItem>())
                 {
-                    if (!int.TryParse(btn.Tag?.ToString(), out int stolId))
+                    if (tab.Name == "TabAdd" || tab.Content is not Canvas canvas)
                         continue;
 
-                    // Uvijek prvo potpuno resetuj runtime stanje stola
-                    btn.Waiter = null;
-                    btn.WaiterId = null;
-                    btn.Total = null;
-                    btn.IsOccupied = false;
-                    btn.ClearValue(Border.BorderBrushProperty);
+                    foreach (var btn in canvas.Children.OfType<TableButton>())
+                    {
+                        if (!int.TryParse(btn.Tag?.ToString(), out int stolId))
+                            continue;
 
-                    if (Application.Current.TryFindResource("TableButtonStyle") is Style style)
-                        btn.Style = style;
+                        bool occupied = mapa.TryGetValue((stolId, tab.Name), out var data);
 
-                    // Tek onda trenutno stanje iz baze
-                    if (!mapa.TryGetValue((stolId, tab.Name), out var data))
-                        continue;
+                        string? waiter = occupied ? data!.Konobar : null;
+                        string? waiterId = occupied ? data!.KonobarId : null;
+                        string? total = occupied ? data!.Total.ToString("0.00") : null;
 
-                    btn.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#E53935"));
-                    btn.Waiter = data.Konobar;
-                    btn.WaiterId = data.KonobarId;
-                    btn.Total = data.Total.ToString("0.00");
-                    btn.IsOccupied = true;
+                        if (onlyIfChanged && btn.IsOccupied == occupied &&
+                            btn.Waiter == waiter && btn.WaiterId == waiterId && btn.Total == total)
+                            continue;
 
+                        btn.Waiter = null;
+                        btn.WaiterId = null;
+                        btn.Total = null;
+                        btn.IsOccupied = false;
+                        btn.ClearValue(Border.BorderBrushProperty);
 
+                        if (Application.Current.TryFindResource("TableButtonStyle") is Style style)
+                            btn.Style = style;
 
+                        if (!occupied)
+                            continue;
+
+                        btn.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#E53935"));
+                        btn.Waiter = waiter;
+                        btn.WaiterId = waiterId;
+                        btn.Total = total;
+                        btn.IsOccupied = true;
+                    }
                 }
+            }
+            finally
+            {
+                _occupiedTablesGate.Release();
             }
         }
 
+
+        private async void OccupiedTablesTimer_Tick(object? sender, EventArgs e)
+        {
+            if (!IsLoaded || !isInitialized || _occupiedTablesRefreshing || _isLayoutEditMode ||
+                _isSelectingMoveTarget || _isSelectingMergeTarget || tableOrderPopup?.IsOpen == true)
+                return;
+
+            _occupiedTablesRefreshing = true;
+
+            try
+            {
+                await UpdateOccupiedTables(true);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[ORDERS] Automatsko osvježavanje: " + ex.Message);
+            }
+            finally
+            {
+                _occupiedTablesRefreshing = false;
+            }
+        }
         #endregion
 
         #region Navigation
@@ -2004,6 +1961,8 @@ namespace Caupo.Views
 
         private void OrdersPage_Unloaded(object sender, RoutedEventArgs e)
         {
+            _occupiedTablesTimer.Stop();
+
             CancelLongPress();
             CancelMoveTableSelection();
             CancelMergeTableSelection();
@@ -2030,10 +1989,14 @@ namespace Caupo.Views
                 }
 
                 await UpdateOccupiedTables();
+
+                if (IsLoaded)
+                    _occupiedTablesTimer.Start();
             }
             catch (Exception ex)
             {
                 Debug.WriteLine("[ORDERS] Greška pri učitavanju OrdersPage: " + ex);
+
                 ShowMessage("GREŠKA", $"Nije moguće učitati stolove i narudžbe:{Environment.NewLine}{ex.Message}");
             }
         }

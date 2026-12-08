@@ -4,6 +4,7 @@ using Caupo.Helpers;
 using Caupo.Licensing;
 using Caupo.Licensing.Models;
 using Caupo.Properties;
+using Caupo.Server;
 using Caupo.Views;
 using Microsoft.Win32;
 using System;
@@ -27,6 +28,8 @@ public class MainViewModel : INotifyPropertyChanged
     private DispatcherTimer? _licenseTimer;
     private bool _licenseCheckRunning;
     private LicenseOperationalStatus _lastLicenseStatus = LicenseOperationalStatus.NotActivated;
+
+    private readonly HttpApiServer _httpServer = new(5001);
 
     public object? CurrentPage
     {
@@ -129,6 +132,8 @@ public class MainViewModel : INotifyPropertyChanged
         _licenseTimer.Start();
 
         Debug.WriteLine("[LICENSE] Periodična provjera licence pokrenuta.");
+
+        StartHttpServer();
     }
 
     private static TimeSpan GetLicenseCheckInterval(LicenseState state)
@@ -166,6 +171,39 @@ public class MainViewModel : INotifyPropertyChanged
         _licenseTimer = null;
 
         Debug.WriteLine("[LICENSE] Periodična provjera licence zaustavljena.");
+
+        StopHttpServer();
+    }
+
+    // =====================================================
+    // HTTP SERVER
+    // =====================================================
+
+    private void StartHttpServer()
+    {
+        if (!CashRegisterConfigurationService.IsMainCashRegister)
+            return;
+
+        try
+        {
+            Task.Run(_httpServer.StartAsync).GetAwaiter().GetResult();
+        }
+        catch (Exception ex)
+        {
+            AuditLogService.WriteTechnical("[HTTP SERVER] Greška pri pokretanju servera.", ex);
+        }
+    }
+
+    private void StopHttpServer()
+    {
+        try
+        {
+            Task.Run(_httpServer.StopAsync).GetAwaiter().GetResult();
+        }
+        catch (Exception ex)
+        {
+            AuditLogService.WriteTechnical("[HTTP SERVER] Greška pri zaustavljanju servera.", ex);
+        }
     }
 
     private void Application_Exit(object sender, ExitEventArgs e)
@@ -316,7 +354,7 @@ public class MainViewModel : INotifyPropertyChanged
                     : $"{Math.Max(0, (int)Math.Ceiling(remaining.TotalMinutes))} minuta";
 
             return "Vaš probni period uskoro ističe.\n\n"
-                + $"Preostalo vrijeme: {remainingText}.\n"
+                + $"Preostalo vrijeme: {remainingText}.\n\n"
                 + $"Datum isteka: {expires:dd.MM.yyyy. HH:mm}.\n\n"
                 + "Za nastavak rada kupite licencu u Postavke → Licenciranje.\n\n"
                 + "Svi vaši poslovni podaci i postavke ostat će sačuvani.";
@@ -402,8 +440,8 @@ public class MainViewModel : INotifyPropertyChanged
         Application.Current.Resources["GlobalBackgroundColor"] = new SolidColorBrush(backgroundColor);
 
         Debug.WriteLine($"[THEME] Tema: {tema}");
-        Debug.WriteLine($"[THEME] GlobalFontColor = #{fontColor.R:X2}{fontColor.G:X2}{fontColor.B:X2}");
-        Debug.WriteLine($"[THEME] GlobalBackgroundColor = #{backgroundColor.R:X2}{backgroundColor.G:X2}{backgroundColor.B:X2}");
+        Debug.WriteLine($"[THEME] GlobalFontColor = {fontColor}");
+        Debug.WriteLine($"[THEME] GlobalBackgroundColor = {backgroundColor}");
     }
 
     private void HandleValidLicense()
