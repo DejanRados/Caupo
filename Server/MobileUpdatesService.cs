@@ -18,6 +18,7 @@ namespace Caupo.Server
         private readonly LoginHandler _loginHandler;
         private readonly IHubContext<CaupoHub> _hub;
         private readonly ConcurrentDictionary<string, MobileConnection> _connections = new();
+        private readonly SemaphoreSlim _articlesNotificationGate = new(1, 1);
 
         public MobileUpdatesService(LoginHandler loginHandler, IHubContext<CaupoHub> hub)
         {
@@ -107,8 +108,7 @@ namespace Caupo.Server
 
                         if (!string.Equals(previousOrders, currentOrders, StringComparison.Ordinal))
                         {
-                            await _hub.Clients.Clients(connections)
-                                .SendAsync("OrdersChanged", stoppingToken);
+                            await _hub.Clients.Clients(connections).SendAsync("OrdersChanged", stoppingToken);
 
                             previousOrders = currentOrders;
                         }
@@ -117,8 +117,7 @@ namespace Caupo.Server
 
                         if (!string.Equals(previousLayout, currentLayout, StringComparison.Ordinal))
                         {
-                            await _hub.Clients.Clients(connections)
-                                .SendAsync("LayoutChanged", stoppingToken);
+                            await _hub.Clients.Clients(connections).SendAsync("LayoutChanged", stoppingToken);
 
                             previousLayout = currentLayout;
                         }
@@ -139,10 +138,55 @@ namespace Caupo.Server
             finally
             {
                 Interlocked.CompareExchange(ref _current, null, this);
-
                 _connections.Clear();
 
                 Debug.WriteLine("[SIGNALR] Servis zaustavljen.");
+            }
+        }
+
+        // =====================================================
+        // PROMJENE ARTIKALA
+        // =====================================================
+
+        public static async Task NotifyArticlesChangedAsync(params int[] articleIds)
+        {
+            var service = Volatile.Read(ref _current);
+
+            if (service == null || articleIds.Length == 0)
+                return;
+
+            int[] ids = articleIds.Distinct().ToArray();
+
+            try
+            {
+                await service.SendArticlesChangedAsync(ids);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[SIGNALR] Promjene artikala nisu poslane: " + ex);
+            }
+        }
+
+        private async Task SendArticlesChangedAsync(int[] articleIds)
+        {
+            await _articlesNotificationGate.WaitAsync();
+
+            try
+            {
+                var connections = GetActiveConnections();
+
+                if (connections.Count == 0)
+                    return;
+
+                var changes = await ArtikliHandler.ReadChangesAsync(articleIds);
+
+                await _hub.Clients.Clients(connections).SendAsync("ArticlesChanged", changes);
+
+                Debug.WriteLine($"[SIGNALR] Artikli: izmijenjeno={changes.Updated.Count}, uklonjeno={changes.Deleted.Length}, konekcije={connections.Count}.");
+            }
+            finally
+            {
+                _articlesNotificationGate.Release();
             }
         }
 

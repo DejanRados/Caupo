@@ -24,6 +24,7 @@ using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using static Caupo.Data.DatabaseTables;
+using Caupo.Server;
 
 namespace Caupo.Views
 {
@@ -1422,10 +1423,7 @@ namespace Caupo.Views
                 return;
             }
 
-            var selectedIds = viewModel.Artikli
-                .Where(viewModel.IsArticleChecked)
-                .Select(x => x.IdArtikla)
-                .ToList();
+            var selectedIds = viewModel.Artikli.Where(viewModel.IsArticleChecked).Select(x => x.IdArtikla).ToList();
 
             if (selectedIds.Count == 0)
                 return;
@@ -1436,9 +1434,7 @@ namespace Caupo.Views
             {
                 await using var db = new AppDbContext();
 
-                var articles = await db.Artikli
-                    .Where(x => selectedIds.Contains(x.IdArtikla))
-                    .ToListAsync();
+                var articles = await db.Artikli.Where(x => selectedIds.Contains(x.IdArtikla)).ToListAsync();
 
                 foreach (var article in articles)
                 {
@@ -1474,7 +1470,16 @@ namespace Caupo.Views
                         article.JedinicaMjere = selectedUnit.UnitId.Value;
                 }
 
+                db.ChangeTracker.DetectChanges();
+
+                int[] changedIds = db.ChangeTracker.Entries<TblArtikli>()
+                    .Where(x => x.State == EntityState.Modified)
+                    .Select(x => x.Entity.IdArtikla)
+                    .ToArray();
+
                 await db.SaveChangesAsync();
+
+                await MobileUpdatesService.NotifyArticlesChangedAsync(changedIds);
             }
             catch (Exception ex)
             {

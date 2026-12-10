@@ -44,9 +44,16 @@ namespace Caupo.Server
 
             foreach (var artikl in artikli)
             {
+                cancellationToken.ThrowIfCancellationRequested();
+
                 var image = ImageGetHandler.ResolveImage(artikl.Slika);
 
                 if (image == null)
+                    continue;
+
+                string? version = ArtikliHandler.GetImageVersion(image.Value.Path);
+
+                if (version == null)
                     continue;
 
                 byte[] bytes;
@@ -59,12 +66,20 @@ namespace Caupo.Server
                 {
                     continue;
                 }
+                catch (UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                if (bytes.Length == 0 || version != ArtikliHandler.GetImageVersion(image.Value.Path))
+                    continue;
 
                 response.Images.Add(new ImageBatchItem
                 {
                     IdArtikla = artikl.IdArtikla,
                     Filename = Path.GetFileName(image.Value.Path),
                     ContentType = image.Value.ContentType,
+                    SlikaVerzija = version,
                     Base64 = Convert.ToBase64String(bytes)
                 });
             }
@@ -79,6 +94,7 @@ namespace Caupo.Server
             public int IdArtikla { get; set; }
             public string Filename { get; set; } = string.Empty;
             public string ContentType { get; set; } = string.Empty;
+            public string SlikaVerzija { get; set; } = string.Empty;
             public string Base64 { get; set; } = string.Empty;
         }
 

@@ -1,4 +1,5 @@
 ﻿using Caupo.Data;
+using Caupo.Server;
 using Caupo.Views;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.EntityFrameworkCore;
@@ -276,8 +277,6 @@ namespace Caupo.ViewModels
             }
         }
 
-
-
         public IEnumerable<SearchSuggestion> SearchSuggestions =>
             ArtikliFilter.Select(article => new SearchSuggestion
             {
@@ -286,8 +285,6 @@ namespace Caupo.ViewModels
                 Detail = article.Cijena?.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty,
                 Item = article
             });
-
-
 
         private bool _isSuggestionsOpen;
         public bool IsSuggestionsOpen
@@ -535,10 +532,7 @@ namespace Caupo.ViewModels
 
                 await using var db = new AppDbContext();
 
-                var artikli = await db.Artikli
-                    .AsNoTracking()
-                    .OrderBy(a => a.IdArtikla)
-                    .ToListAsync();
+                var artikli = await db.Artikli.AsNoTracking().OrderBy(a => a.IdArtikla).ToListAsync();
 
                 foreach (var artikl in artikli)
                     artikl.KategorijaName = Kategorije.FirstOrDefault(x => x.IdKategorije == artikl.Kategorija)?.Kategorija ?? string.Empty;
@@ -659,6 +653,9 @@ namespace Caupo.ViewModels
             string? nazivArtikla = artikl.Artikl;
             db.Artikli.Remove(artikl);
             await db.SaveChangesAsync();
+
+            await MobileUpdatesService.NotifyArticlesChangedAsync(articleId);
+
             await LoadArticlesAsync();
 
             MyMessageBox successMessageBox = new MyMessageBox();
@@ -686,6 +683,9 @@ namespace Caupo.ViewModels
 
             artikl.Aktivan = false;
             await db.SaveChangesAsync();
+
+            await MobileUpdatesService.NotifyArticlesChangedAsync(articleId);
+
             await LoadArticlesAsync();
             return true;
         }
@@ -727,6 +727,8 @@ namespace Caupo.ViewModels
             await db.SaveChangesAsync();
 
             int insertedId = artikl.IdArtikla;
+
+            await MobileUpdatesService.NotifyArticlesChangedAsync(insertedId);
 
             await LoadArticlesAsync();
             SelectedArticle = ArtikliFilter.FirstOrDefault(a => a.IdArtikla == insertedId) ?? ArtikliFilter.LastOrDefault();
@@ -783,6 +785,8 @@ namespace Caupo.ViewModels
 
             int updatedId = existingArticle.IdArtikla;
             string? nazivArtikla = existingArticle.Artikl;
+
+            await MobileUpdatesService.NotifyArticlesChangedAsync(updatedId);
 
             await LoadArticlesAsync();
             SelectedArticle = ArtikliFilter.FirstOrDefault(a => a.IdArtikla == updatedId);

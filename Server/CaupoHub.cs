@@ -35,6 +35,8 @@ namespace Caupo.Server
             await base.OnConnectedAsync();
         }
 
+        public Task Ready() => Task.CompletedTask;
+
         public override async Task OnDisconnectedAsync(Exception? exception)
         {
             _updates.RemoveConnection(Context.ConnectionId);
