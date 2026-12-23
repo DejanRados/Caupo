@@ -35,7 +35,29 @@ namespace Caupo.Server
             await base.OnConnectedAsync();
         }
 
-        public Task Ready() => Task.CompletedTask;
+        public async Task Ready()
+        {
+            await Clients.Caller.SendAsync("LayoutChanged", Context.ConnectionAborted);
+            await Clients.Caller.SendAsync("OrdersChanged",
+                new MobileUpdatesService.OrderChanges(true, []), Context.ConnectionAborted);
+        }
+
+        public Task<MobileUpdatesService.OrderApprovalReply> RequestOrderMerge(string sourceSala, int sourceIdStola,
+            string targetSala, int targetIdStola, int targetWaiterId) =>
+            _updates.RequestOrderMergeAsync(Context.ConnectionId, sourceSala, sourceIdStola,
+                targetSala, targetIdStola, targetWaiterId, Context.ConnectionAborted);
+
+        public Task<MobileUpdatesService.OrderApprovalResult> DecideOrderMerge(Guid requestId, bool accept) =>
+            _updates.DecideOrderApprovalAsync(Context.ConnectionId, requestId, accept, false);
+
+        public Task<MobileUpdatesService.OrderApprovalReply> RequestWaiterTransfer(string sala, int idStola, int targetWaiterId) =>
+            _updates.RequestWaiterTransferAsync(Context.ConnectionId, sala, idStola, targetWaiterId, Context.ConnectionAborted);
+
+        public Task<MobileUpdatesService.OrderApprovalResult> DecideWaiterTransfer(Guid requestId, bool accept) =>
+            _updates.DecideOrderApprovalAsync(Context.ConnectionId, requestId, accept, true);
+
+        public Task<bool> AcknowledgeKitchenNotification(Guid notificationId) =>
+            _updates.AcknowledgeKitchenNotificationAsync(Context.ConnectionId, notificationId, Context.ConnectionAborted);
 
         public override async Task OnDisconnectedAsync(Exception? exception)
         {

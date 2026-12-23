@@ -1,4 +1,5 @@
 ﻿using Caupo.Helpers;
+using Caupo.Server;
 using Caupo.ViewModels;
 using Caupo.Views;
 using System;
@@ -22,6 +23,8 @@ namespace Caupo
 
         private readonly VirtualKeyboard _keyboard;
         private readonly List<Border> _notificationCards = new();
+
+        private sealed record KitchenNotificationInfo(Guid Id, string Waiter, int OrderNumber, int[] ItemIds, bool IsUndo);
 
         public MainWindow()
         {
@@ -112,7 +115,7 @@ namespace Caupo
         // KUHINJSKE NOTIFIKACIJE
         // =====================================================
 
-        public void ShowKitchenNotification(string waiter, string table, int orderNumber,
+        public void ShowKitchenNotification(Guid notificationId, string waiter, string table, int orderNumber,
             IEnumerable<string> items, IEnumerable<int> itemIds, bool isUndo = false)
         {
             var itemList = items.ToList();
@@ -120,8 +123,7 @@ namespace Caupo
 
             if (!Dispatcher.CheckAccess())
             {
-                Dispatcher.BeginInvoke(new Action(() =>
-                    ShowKitchenNotification(waiter, table, orderNumber, itemList, ids, isUndo)));
+                Dispatcher.Invoke(() => ShowKitchenNotification(notificationId, waiter, table, orderNumber, itemList, ids, isUndo));
                 return;
             }
 
@@ -132,19 +134,14 @@ namespace Caupo
             }
 
             var previous = _notificationCards.LastOrDefault(card =>
-                card.Tag is ValueTuple<int, int[], bool> info &&
-                info.Item1 == orderNumber &&
-                info.Item3 != isUndo &&
-                info.Item2.SequenceEqual(ids));
+                card.Tag is KitchenNotificationInfo info &&
+                info.OrderNumber == orderNumber && info.Waiter == waiter &&
+                info.IsUndo != isUndo && info.ItemIds.SequenceEqual(ids));
 
             if (previous != null)
-            {
-                previous.MouseLeftButtonUp -= KitchenNotification_Click;
-                NotificationCards.Children.Remove(previous);
-                _notificationCards.Remove(previous);
-            }
+                RemoveKitchenNotification(previous);
 
-            var card = CreateKitchenNotification(waiter, table, orderNumber, itemList, ids, isUndo);
+            var card = CreateKitchenNotification(notificationId, waiter, table, orderNumber, itemList, ids, isUndo);
             _notificationCards.Add(card);
             NotificationCards.Children.Add(card);
 
@@ -152,7 +149,7 @@ namespace Caupo
             UpdateKitchenNotificationOverlay();
         }
 
-        private Border CreateKitchenNotification(string waiter, string table, int orderNumber,
+        private Border CreateKitchenNotification(Guid notificationId, string waiter, string table, int orderNumber,
             IReadOnlyList<string> items, int[] itemIds, bool isUndo)
         {
             var template = (DataTemplate)FindResource("KitchenNotificationTemplate");
@@ -168,7 +165,7 @@ namespace Caupo
                 IsUndo = isUndo
             };
 
-            card.Tag = (orderNumber, itemIds, isUndo);
+            card.Tag = new KitchenNotificationInfo(notificationId, waiter, orderNumber, itemIds, isUndo);
             card.MaxHeight = Math.Max(255, ActualHeight - 40);
             card.MouseLeftButtonUp += KitchenNotification_Click;
 
@@ -195,13 +192,39 @@ namespace Caupo
                 };
             }
 
+            RemoveKitchenNotification(card);
+            e.Handled = true;
+        }
+
+        internal bool DismissKitchenNotification(Guid notificationId, string waiter)
+        {
+            if (!Dispatcher.CheckAccess())
+                return Dispatcher.Invoke(() => DismissKitchenNotification(notificationId, waiter));
+
+            var card = _notificationCards.FirstOrDefault(x =>
+                x.Tag is KitchenNotificationInfo info && info.Id == notificationId);
+
+            if (card == null)
+                return true;
+
+            if (card.Tag is not KitchenNotificationInfo notification || notification.Waiter != waiter)
+                return false;
+
+            RemoveKitchenNotification(card);
+            return true;
+        }
+
+        private void RemoveKitchenNotification(Border card)
+        {
             card.MouseLeftButtonUp -= KitchenNotification_Click;
             NotificationCards.Children.Remove(card);
             _notificationCards.Remove(card);
 
             ArrangeKitchenNotifications();
             UpdateKitchenNotificationOverlay();
-            e.Handled = true;
+
+            if (card.Tag is KitchenNotificationInfo info)
+                _ = MobileUpdatesService.NotifyKitchenRemovedAsync(info.Waiter, info.Id);
         }
 
         private void ArrangeKitchenNotifications()

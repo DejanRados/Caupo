@@ -402,9 +402,11 @@ namespace Caupo.ViewModels
                 InsertOrderSorted(action.Order);
                 RefreshKeyboardSelection();
 
+                var notificationId = Guid.NewGuid();
+
                 try
                 {
-                    Caupo.MainWindow.Instance?.ShowKitchenNotification(
+                    Caupo.MainWindow.Instance?.ShowKitchenNotification(notificationId,
                         action.Order.Waiter, action.Order.TableName,
                         action.Order.Number, names, action.ItemIds, true);
                 }
@@ -413,7 +415,7 @@ namespace Caupo.ViewModels
                     Debug.WriteLine($"[KUHINJA] Undo notifikacija: {ex}");
                 }
 
-                await SendUndoCorrectionAsync(action.Order, names);
+                await SendUndoCorrectionAsync(notificationId, action.Order, names);
             }
             catch (Exception ex)
             {
@@ -886,9 +888,11 @@ namespace Caupo.ViewModels
 
                 var names = remaining.Select(s => $"{s.Kolicina}x  {s.Artikl}").ToList();
 
-                ShowCompletedPopup(order, names, itemIds);
+                var notificationId = Guid.NewGuid();
 
-                await SendNotificationAsync(order, names, !hasRemaining);
+                ShowCompletedPopup(notificationId, order, names, itemIds);
+
+                await SendNotificationAsync(notificationId, order, names, !hasRemaining);
             }
             catch (Exception ex)
             {
@@ -971,9 +975,11 @@ namespace Caupo.ViewModels
                 if (!hasRemaining)
                     Orders.Remove(order);
 
-                ShowCompletedPopup(order, names, itemIds);
+                var notificationId = Guid.NewGuid();
 
-                await SendNotificationAsync(order, names, !hasRemaining);
+                ShowCompletedPopup(notificationId, order, names, itemIds);
+
+                await SendNotificationAsync(notificationId, order, names, !hasRemaining);
             }
             catch (Exception ex)
             {
@@ -991,7 +997,7 @@ namespace Caupo.ViewModels
         // ZVUK I POPUP
         // =====================================================
 
-        private static void ShowCompletedPopup(DisplayOrder order, List<string> names, IEnumerable<int> itemIds)
+        private static void ShowCompletedPopup(Guid notificationId, DisplayOrder order, List<string> names, IEnumerable<int> itemIds)
         {
             try
             {
@@ -1024,7 +1030,7 @@ namespace Caupo.ViewModels
 
             try
             {
-                Caupo.MainWindow.Instance?.ShowKitchenNotification(
+                Caupo.MainWindow.Instance?.ShowKitchenNotification(notificationId,
                     order.Waiter, order.TableName, order.Number, names, itemIds);
             }
             catch (Exception ex)
@@ -1037,23 +1043,23 @@ namespace Caupo.ViewModels
         // ANDROID NOTIFIKACIJE - SIGNALR
         // =====================================================
 
-        private static Task SendUndoCorrectionAsync(DisplayOrder order, List<string> names)
+        private static Task SendUndoCorrectionAsync(Guid notificationId, DisplayOrder order, List<string> names)
         {
             string message =
                 $"ISPRAVKA IZ KUHINJE: Prethodna obavijest o završetku za narudžbu broj {order.Number}, " +
-                $"{order.TableName}, poslana je greškom. Ponovo je u pripremi: {string.Join(", ", names)}.";
+                $"{order.TableName}, poslana je greškom.\nPonovo je u pripremi:\n{string.Join("\n", names)}";
 
-            return MobileUpdatesService.NotifyKitchenAsync(
+            return MobileUpdatesService.NotifyKitchenAsync(notificationId,
                 order.Waiter, order.Number, order.TableName, message, false, true);
         }
 
-        private static Task SendNotificationAsync(DisplayOrder order, List<string> names, bool complete)
+        private static Task SendNotificationAsync(Guid notificationId, DisplayOrder order, List<string> names, bool complete)
         {
             string message = complete
-                ? $"Narudžba broj {order.Number} za {order.TableName} je spremna. Gotovo: {string.Join(", ", names)}"
-                : $"Za narudžbu broj {order.Number}, {order.TableName}, spremno: {string.Join(", ", names)}";
+                ? $"Narudžba broj {order.Number} za {order.TableName} je spremna.\nUpravo završeno:\n{string.Join("\n", names)}"
+                : $"Za narudžbu broj {order.Number}, {order.TableName}, spremno:\n{string.Join("\n", names)}";
 
-            return MobileUpdatesService.NotifyKitchenAsync(
+            return MobileUpdatesService.NotifyKitchenAsync(notificationId,
                 order.Waiter, order.Number, order.TableName, message, complete, false);
         }
 

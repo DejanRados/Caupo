@@ -237,10 +237,27 @@ namespace Caupo.Services
         // PREMJEŠTANJE I SPAJANJE STOLOVA
         // =====================================================
 
-        public static async Task<OrderChangeResult> ChangeTableAsync(
+        public static Task<OrderChangeResult> ChangeTableAsync(
             string sourceSala, int sourceIdStola, string targetSala, int targetIdStola,
             int idRadnika, bool merge, int? targetWaiterId = null, string? targetPin = null,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default) =>
+            ChangeTableCoreAsync(sourceSala, sourceIdStola, targetSala, targetIdStola, idRadnika,
+                merge, targetWaiterId, targetPin, null, null, cancellationToken);
+
+        internal static string OrderSnapshot(IEnumerable<TblNarudzbeStavke> stavke) =>
+            JsonSerializer.Serialize(stavke.OrderBy(x => x.IdStavke));
+
+        internal static Task<OrderChangeResult> MergeApprovedAsync(
+            string sourceSala, int sourceIdStola, string targetSala, int targetIdStola,
+            int sourceWaiterId, int approvingWaiterId, string sourceSnapshot, string targetSnapshot,
+            CancellationToken cancellationToken = default) =>
+            ChangeTableCoreAsync(sourceSala, sourceIdStola, targetSala, targetIdStola, sourceWaiterId,
+                true, approvingWaiterId, null, sourceSnapshot, targetSnapshot, cancellationToken);
+
+        private static async Task<OrderChangeResult> ChangeTableCoreAsync(
+            string sourceSala, int sourceIdStola, string targetSala, int targetIdStola,
+            int idRadnika, bool merge, int? targetWaiterId, string? targetPin,
+            string? approvedSourceSnapshot, string? approvedTargetSnapshot, CancellationToken cancellationToken)
         {
             if (string.IsNullOrWhiteSpace(sourceSala) || string.IsNullOrWhiteSpace(targetSala))
                 return new(OrderChangeStatus.Invalid, "Nije odabrana sala.");
@@ -289,7 +306,14 @@ namespace Caupo.Services
                 if (!await db.Radnici.AnyAsync(x => x.IdRadnika == targetWaiterId.Value, cancellationToken))
                     return new(OrderChangeStatus.NotFound, "Konobar ciljnog stola više nije dostupan.");
 
-                if (targetWaiterId.Value != idRadnika)
+                if (approvedSourceSnapshot != null && approvedTargetSnapshot != null)
+                {
+                    if (sourceStavke.Any(x => x.Konobar != idRadnika.ToString()) ||
+                        OrderSnapshot(sourceStavke) != approvedSourceSnapshot ||
+                        OrderSnapshot(targetStavke) != approvedTargetSnapshot)
+                        return new(OrderChangeStatus.Conflict, "Narudžbe su u međuvremenu promijenjene. Pošaljite novi zahtjev.");
+                }
+                else if (targetWaiterId.Value != idRadnika)
                 {
                     if (string.IsNullOrWhiteSpace(targetPin))
                         return new(OrderChangeStatus.Forbidden, "Unesite PIN konobara ciljnog stola.");
@@ -332,9 +356,19 @@ namespace Caupo.Services
         // PROMJENA KONOBARA
         // =====================================================
 
-        public static async Task<OrderChangeResult> ChangeWaiterAsync(
+        public static Task<OrderChangeResult> ChangeWaiterAsync(
             string sala, int idStola, int idRadnika, int targetWaiterId, string? targetPin,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default) =>
+            ChangeWaiterCoreAsync(sala, idStola, idRadnika, targetWaiterId, targetPin, null, cancellationToken);
+
+        internal static Task<OrderChangeResult> ChangeWaiterApprovedAsync(
+            string sala, int idStola, int sourceWaiterId, int approvingWaiterId, string sourceSnapshot,
+            CancellationToken cancellationToken = default) =>
+            ChangeWaiterCoreAsync(sala, idStola, sourceWaiterId, approvingWaiterId, null, sourceSnapshot, cancellationToken);
+
+        private static async Task<OrderChangeResult> ChangeWaiterCoreAsync(
+            string sala, int idStola, int idRadnika, int targetWaiterId, string? targetPin,
+            string? approvedSnapshot, CancellationToken cancellationToken)
         {
             if (string.IsNullOrWhiteSpace(sala) || !TableExists(sala, idStola))
                 return new(OrderChangeStatus.NotFound, "Odabrani sto ne postoji.");
@@ -342,7 +376,7 @@ namespace Caupo.Services
             if (targetWaiterId == idRadnika)
                 return new(OrderChangeStatus.Invalid, "Odaberite drugog konobara.");
 
-            if (string.IsNullOrWhiteSpace(targetPin))
+            if (approvedSnapshot == null && string.IsNullOrWhiteSpace(targetPin))
                 return new(OrderChangeStatus.Invalid, "Unesite PIN konobara.");
 
             await using var db = new AppDbContext();
@@ -361,15 +395,22 @@ namespace Caupo.Services
             if (BelongsToOtherWaiter(stavke, idRadnika))
                 return new(OrderChangeStatus.Forbidden, "Narudžba ne pripada Vama.");
 
-            string pin = targetPin.Trim();
+            if (approvedSnapshot != null &&
+                (stavke.Any(x => x.Konobar != idRadnika.ToString()) || OrderSnapshot(stavke) != approvedSnapshot))
+                return new(OrderChangeStatus.Conflict, "Narudžba je u međuvremenu promijenjena. Pošaljite novi zahtjev.");
 
-            var targetWaiter = await db.Radnici.AsNoTracking()
-                .Where(x => x.IdRadnika == targetWaiterId && x.Lozinka == pin)
-                .Select(x => new { x.IdRadnika, x.Radnik })
-                .FirstOrDefaultAsync(cancellationToken);
+            var targetQuery = db.Radnici.AsNoTracking().Where(x => x.IdRadnika == targetWaiterId);
+
+            if (approvedSnapshot == null)
+            {
+                string pin = targetPin!.Trim();
+                targetQuery = targetQuery.Where(x => x.Lozinka == pin);
+            }
+
+            var targetWaiter = await targetQuery.Select(x => new { x.IdRadnika, x.Radnik }).FirstOrDefaultAsync(cancellationToken);
 
             if (targetWaiter == null)
-                return new(OrderChangeStatus.Forbidden, "Pogrešan PIN konobara.");
+                return new(OrderChangeStatus.Forbidden, approvedSnapshot == null ? "Pogrešan PIN konobara." : "Konobar više nije dostupan.");
 
             string targetId = targetWaiter.IdRadnika.ToString();
 
