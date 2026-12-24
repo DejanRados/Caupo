@@ -5,7 +5,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Text.Json;
 
 namespace Caupo.Server
 {
@@ -20,6 +19,8 @@ namespace Caupo.Server
 
         public sealed record OrderTableKey(string Sala, int IdStola);
         public sealed record OrderChanges(bool All, OrderTableKey[] Tables);
+
+        public static event Action? LocalOrdersChanged;
 
         private sealed record PendingApproval(Guid Id, MobileConnection Source, int TargetWaiterId, string TargetWaiterName,
             string SourceSala, int SourceIdStola, string TargetSala, int TargetIdStola,
@@ -326,78 +327,19 @@ namespace Caupo.Server
         }
 
         // =====================================================
-        // PRAĆENJE PROMJENA NARUDŽBI I RASPOREDA
+        // ISTEK ZAHTJEVA ZA POTVRDU
         // =====================================================
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
             Volatile.Write(ref _current, this);
 
-            Dictionary<OrderTableKey, string>? previousOrders = null;
-            string? previousLayout = null;
-
             using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
 
             try
             {
                 while (await timer.WaitForNextTickAsync(stoppingToken))
-                {
                     await ExpireApprovalRequestsAsync(stoppingToken);
-
-                    var connections = GetActiveConnections();
-
-                    if (connections.Count == 0)
-                    {
-                        previousOrders = null;
-                        previousLayout = null;
-                        continue;
-                    }
-
-                    try
-                    {
-                        await using var db = new AppDbContext();
-
-                        var orders = await db.NarudzbeStavke.AsNoTracking()
-                            .Where(x => x.IdNarudzbe != null && !string.IsNullOrEmpty(x.Sala))
-                            .ToListAsync(stoppingToken);
-
-                        var currentOrders = orders
-                            .GroupBy(x => new OrderTableKey(x.Sala!, x.IdNarudzbe!.Value))
-                            .ToDictionary(g => g.Key, g => OrdersService.OrderSnapshot(g));
-
-                        bool all = previousOrders == null;
-
-                        OrderTableKey[] changed = all ? [] : previousOrders!.Keys.Union(currentOrders.Keys)
-                            .Where(key => !previousOrders!.TryGetValue(key, out string? before) ||
-                                !currentOrders.TryGetValue(key, out string? after) ||
-                                !string.Equals(before, after, StringComparison.Ordinal)).ToArray();
-
-                        if (all || changed.Length > 0)
-                        {
-                            await _hub.Clients.Clients(connections).SendAsync("OrdersChanged",
-                                new OrderChanges(all, changed), stoppingToken);
-
-                            previousOrders = currentOrders;
-                        }
-
-                        string currentLayout = JsonSerializer.Serialize(OrdersService.LoadLayout());
-
-                        if (!string.Equals(previousLayout, currentLayout, StringComparison.Ordinal))
-                        {
-                            await _hub.Clients.Clients(connections).SendAsync("LayoutChanged", stoppingToken);
-
-                            previousLayout = currentLayout;
-                        }
-                    }
-                    catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-                    {
-                        break;
-                    }
-                    catch (Exception ex)
-                    {
-                        Debug.WriteLine("[SIGNALR] Provjera promjena nije uspjela: " + ex.Message);
-                    }
-                }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -411,6 +353,58 @@ namespace Caupo.Server
                     _pendingApprovals.Clear();
 
                 Debug.WriteLine("[SIGNALR] Servis zaustavljen.");
+            }
+        }
+
+        // =====================================================
+        // PROMJENE NARUDŽBI I RASPOREDA
+        // =====================================================
+
+        public static async Task NotifyOrdersChangedAsync(params OrderTableKey[] tables)
+        {
+            if (tables.Length == 0)
+                return;
+
+            try
+            {
+                LocalOrdersChanged?.Invoke();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[ORDERS] Lokalno obavještavanje: " + ex.Message);
+            }
+
+            await SendOrderEventAsync("OrdersChanged", new OrderChanges(false, tables.Distinct().ToArray()));
+        }
+
+        public static Task NotifyLayoutChangedAsync() => SendOrderEventAsync("LayoutChanged");
+
+        private static async Task SendOrderEventAsync(string eventName, OrderChanges? changes = null)
+        {
+            var service = Volatile.Read(ref _current);
+
+            if (service == null)
+                return;
+
+            try
+            {
+                var connections = service.GetActiveConnections();
+
+                if (connections.Count == 0)
+                    return;
+
+                var clients = service._hub.Clients.Clients(connections);
+
+                if (changes == null)
+                    await clients.SendAsync(eventName);
+                else
+                    await clients.SendAsync(eventName, changes);
+
+                Debug.WriteLine($"[SIGNALR] {eventName}: stolovi={changes?.Tables.Length ?? 0}, konekcije={connections.Count}.");
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[SIGNALR] {eventName}: {ex.Message}");
             }
         }
 

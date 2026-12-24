@@ -1,5 +1,6 @@
 ﻿using Caupo.Data;
 using Caupo.Models;
+using Caupo.Server;
 using Microsoft.EntityFrameworkCore;
 using System.Diagnostics;
 using System.IO;
@@ -184,6 +185,8 @@ namespace Caupo.Services
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
 
+            _ = MobileUpdatesService.NotifyOrdersChangedAsync(new MobileUpdatesService.OrderTableKey(sala, idStola));
+
             Debug.WriteLine($"[ORDER] Nova runda spremljena. Sto={idStola}, Sala={sala}, Tura={novaTura}, Stavki={stavke.Count}, Konobar={konobarId}");
 
             DatabaseBackupService.StartBackup(Globals.CurrentDbPath);
@@ -344,6 +347,9 @@ namespace Caupo.Services
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
 
+            _ = MobileUpdatesService.NotifyOrdersChangedAsync(new MobileUpdatesService.OrderTableKey(sourceSala, sourceIdStola),
+                new MobileUpdatesService.OrderTableKey(targetSala, targetIdStola));
+
             DatabaseBackupService.StartBackup(Globals.CurrentDbPath);
 
             Debug.WriteLine($"[ORDER] {(merge ? "MERGE" : "MOVE")}: {sourceSala}/{sourceIdStola} -> {targetSala}/{targetIdStola}, Konobar={idRadnika}");
@@ -419,6 +425,8 @@ namespace Caupo.Services
 
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+
+            _ = MobileUpdatesService.NotifyOrdersChangedAsync(new MobileUpdatesService.OrderTableKey(sala, idStola));
 
             DatabaseBackupService.StartBackup(Globals.CurrentDbPath);
 

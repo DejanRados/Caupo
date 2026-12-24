@@ -3,6 +3,7 @@ using Caupo.Fiscal;
 using Caupo.Fiscal.Common;
 using Caupo.Models;
 using Caupo.Properties;
+using Caupo.Server;
 using Microsoft.EntityFrameworkCore;
 using System.Diagnostics;
 using static Caupo.Data.DatabaseTables;
@@ -353,6 +354,8 @@ namespace Caupo.Services
 
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
+
+            _ = MobileUpdatesService.NotifyOrdersChangedAsync(new MobileUpdatesService.OrderTableKey(receipt.Sala, receipt.IdStola));
 
             Debug.WriteLine($"[RECEIPT] Naplaćene stavke uklonjene. Sala={receipt.Sala}, Sto={receipt.IdStola}.");
 

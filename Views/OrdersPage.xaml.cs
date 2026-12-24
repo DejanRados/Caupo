@@ -16,6 +16,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using static Caupo.Services.OrdersService;
+using Caupo.Server;
 using System.Windows.Threading;
 
 namespace Caupo.Views
@@ -34,9 +35,8 @@ namespace Caupo.Views
         private bool _isCreatingRoom;
         private readonly OrdersViewModel ordersViewModel;
 
-        private readonly DispatcherTimer _occupiedTablesTimer = new() { Interval = TimeSpan.FromSeconds(1) };
         private readonly SemaphoreSlim _occupiedTablesGate = new(1, 1);
-        private bool _occupiedTablesRefreshing;
+        private bool _occupiedTablesRefreshing, _occupiedTablesRefreshPending;
 
         private Popup? tableFloatingPopup;
         private TableFloatingMenuBar? tableFloatingMenu;
@@ -76,8 +76,6 @@ namespace Caupo.Views
             DataContext = ordersViewModel;
 
             InitializeComponent();
-
-            _occupiedTablesTimer.Tick += OccupiedTablesTimer_Tick;
 
             Unloaded += OrdersPage_Unloaded;
         }
@@ -1671,6 +1669,8 @@ namespace Caupo.Views
                 else
                     File.Move(tempPath, filePath);
 
+                _ = MobileUpdatesService.NotifyLayoutChangedAsync();
+
                 _hasUnsavedChanges = false;
                 SetLayoutEditMode(false);
 
@@ -1712,6 +1712,8 @@ namespace Caupo.Views
                         new JsonSerializerOptions { WriteIndented = true });
 
                     File.WriteAllText(OrdersService.LayoutPath, defaultJson);
+
+                    _ = MobileUpdatesService.NotifyLayoutChangedAsync();
 
                     Debug.WriteLine("[ORDERS] Kreiran podrazumijevani raspored stolova.");
                     return;
@@ -1893,26 +1895,40 @@ namespace Caupo.Views
         }
 
 
-        private async void OccupiedTablesTimer_Tick(object? sender, EventArgs e)
+        private void LocalOrdersChanged()
         {
-            if (!IsLoaded || !isInitialized || _occupiedTablesRefreshing || _isLayoutEditMode ||
-                _isSelectingMoveTarget || _isSelectingMergeTarget || tableOrderPopup?.IsOpen == true)
+            if (Dispatcher.HasShutdownStarted)
                 return;
 
-            _occupiedTablesRefreshing = true;
+            Dispatcher.BeginInvoke(new Action(async () =>
+            {
+                if (!IsLoaded || !isInitialized)
+                    return;
 
-            try
-            {
-                await UpdateOccupiedTables(true);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("[ORDERS] Automatsko osvježavanje: " + ex.Message);
-            }
-            finally
-            {
-                _occupiedTablesRefreshing = false;
-            }
+                _occupiedTablesRefreshPending = true;
+
+                if (_occupiedTablesRefreshing)
+                    return;
+
+                _occupiedTablesRefreshing = true;
+
+                try
+                {
+                    while (_occupiedTablesRefreshPending && IsLoaded)
+                    {
+                        _occupiedTablesRefreshPending = false;
+                        await UpdateOccupiedTables(true);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine("[ORDERS] Automatsko osvježavanje: " + ex.Message);
+                }
+                finally
+                {
+                    _occupiedTablesRefreshing = false;
+                }
+            }), DispatcherPriority.Background);
         }
         #endregion
 
@@ -1961,7 +1977,8 @@ namespace Caupo.Views
 
         private void OrdersPage_Unloaded(object sender, RoutedEventArgs e)
         {
-            _occupiedTablesTimer.Stop();
+            MobileUpdatesService.LocalOrdersChanged -= LocalOrdersChanged;
+            _occupiedTablesRefreshPending = false;
 
             CancelLongPress();
             CancelMoveTableSelection();
@@ -1988,10 +2005,10 @@ namespace Caupo.Views
                     SetLayoutEditMode(false);
                 }
 
-                await UpdateOccupiedTables();
+                MobileUpdatesService.LocalOrdersChanged -= LocalOrdersChanged;
+                MobileUpdatesService.LocalOrdersChanged += LocalOrdersChanged;
 
-                if (IsLoaded)
-                    _occupiedTablesTimer.Start();
+                await UpdateOccupiedTables();
             }
             catch (Exception ex)
             {
