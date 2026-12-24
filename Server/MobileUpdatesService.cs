@@ -1,6 +1,8 @@
 ﻿using Caupo.Data;
+using Caupo.Models;
 using Caupo.Services;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 using System.Collections.Concurrent;
@@ -41,6 +43,7 @@ namespace Caupo.Server
         private readonly ConcurrentDictionary<string, MobileConnection> _connections = new();
         private readonly SemaphoreSlim _articlesNotificationGate = new(1, 1);
         private readonly SemaphoreSlim _kitchenNotificationGate = new(1, 1);
+        private readonly SemaphoreSlim _turnoverNotificationGate = new(1, 1);
 
         public MobileUpdatesService(LoginHandler loginHandler, IHubContext<CaupoHub> hub)
         {
@@ -78,8 +81,7 @@ namespace Caupo.Server
             {
                 var connection = entry.Value;
 
-                if (!_loginHandler.TryGetWorkerId(connection.Token, out int currentWorkerId) ||
-                    currentWorkerId != connection.WorkerId)
+                if (!_loginHandler.TryGetWorkerId(connection.Token, out int currentWorkerId) || currentWorkerId != connection.WorkerId)
                 {
                     _connections.TryRemove(entry.Key, out _);
                     continue;
@@ -255,8 +257,7 @@ namespace Caupo.Server
                 result = new(requestId, "Rejected", isWaiterTransfer
                     ? $"{pending.TargetWaiterName} ne prihvata zahtjev za preuzimanje narudžbe."
                     : $"{pending.TargetWaiterName} ne prihvata zahtjev za spajanje narudžbi.", isWaiterTransfer);
-            else if (!_loginHandler.TryGetWorkerId(pending.Source.Token, out int sourceWorkerId) ||
-                sourceWorkerId != pending.Source.WorkerId)
+            else if (!_loginHandler.TryGetWorkerId(pending.Source.Token, out int sourceWorkerId) || sourceWorkerId != pending.Source.WorkerId)
                 result = new(requestId, "Failed", "Sesija konobara koji je poslao zahtjev više nije važeća.", isWaiterTransfer);
             else
             {
@@ -405,6 +406,81 @@ namespace Caupo.Server
             catch (Exception ex)
             {
                 Debug.WriteLine($"[SIGNALR] {eventName}: {ex.Message}");
+            }
+        }
+
+        // =====================================================
+        // DNEVNI PAZAR KONOBARA
+        // =====================================================
+
+        internal Task SendInitialTurnoverAsync(string connectionId, CancellationToken cancellationToken) =>
+            TryGetConnection(connectionId, out var connection)
+                ? SendWaiterTurnoverAsync(connection.WorkerId, connectionId, cancellationToken)
+                : Task.CompletedTask;
+
+        public static Task NotifyWaiterTurnoverChangedAsync(int workerId)
+        {
+            var service = Volatile.Read(ref _current);
+            return service != null && workerId > 0 ? service.SendWaiterTurnoverAsync(workerId) : Task.CompletedTask;
+        }
+
+        private async Task SendWaiterTurnoverAsync(int workerId, string? connectionId = null, CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                await _turnoverNotificationGate.WaitAsync(cancellationToken);
+
+                try
+                {
+                    var connections = GetActiveConnections(workerId);
+
+                    if (connectionId != null)
+                        connections = connections.Where(x => x == connectionId).ToList();
+
+                    if (connections.Count == 0)
+                        return;
+
+                    DateTime today = DateTime.Today;
+
+                    await using var db = new AppDbContext();
+                    await db.Database.OpenConnectionAsync(cancellationToken);
+
+                    var sqlite = (SqliteConnection)db.Database.GetDbConnection();
+
+                    sqlite.CreateFunction<decimal?, decimal?, long>("caupo_line_cents",
+                        (quantity, price) => checked((long)(RacunStavka.CalculateTotalAmount(quantity ?? 0m, price ?? 0m) * 100m)),
+                        isDeterministic: true);
+
+                    await using var command = sqlite.CreateCommand();
+
+                    command.CommandText = @"
+                        SELECT COALESCE(SUM(caupo_line_cents(s.Kolicina, s.Cijena)), 0)
+                        FROM tblRacuni r
+                        INNER JOIN tblRacunStavke s ON s.BrojRacuna = r.BrojRacuna
+                        WHERE r.Radnik = @radnik AND r.Datum >= @od AND r.Datum < @do
+                          AND (r.TipRacuna IS NULL OR r.TipRacuna <> 'Storno' COLLATE NOCASE)
+                          AND (r.Reklamiran IS NULL OR r.Reklamiran <> 'DA' COLLATE NOCASE);";
+
+                    command.Parameters.AddWithValue("@radnik", workerId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    command.Parameters.AddWithValue("@od", today);
+                    command.Parameters.AddWithValue("@do", today.AddDays(1));
+
+                    long cents = Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken));
+
+                    var active = GetActiveConnections(workerId);
+                    connections = connections.Intersect(active).ToList();
+
+                    if (connections.Count > 0)
+                        await _hub.Clients.Clients(connections).SendAsync("WaiterTurnoverChanged", cents / 100m, cancellationToken);
+                }
+                finally
+                {
+                    _turnoverNotificationGate.Release();
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[SIGNALR] Pazar konobara: " + ex.Message);
             }
         }
 

@@ -287,6 +287,9 @@ namespace Caupo.Services
             {
                 FiscalResult result = await fiscalService.IzdajRacunAsync(request);
 
+                if (result.SavedToDatabase && request.Cashier.Id is int workerId)
+                    _ = MobileUpdatesService.NotifyWaiterTurnoverChangedAsync(workerId);
+
                 Debug.WriteLine($"[FISCAL] Success={result.Success}, Fiscalized={result.Fiscalized}, Saved={result.SavedToDatabase}, Printed={result.Printed}, FiscalNumber={result.FiscalNumber}");
 
                 return result;
@@ -325,9 +328,7 @@ namespace Caupo.Services
             int[] ids = receipt.Lines.Select(x => x.IdStavke).ToArray();
 
             var dbStavke = await db.NarudzbeStavke
-                .Where(x => x.Sala == receipt.Sala &&
-                    x.IdNarudzbe == receipt.IdStola &&
-                    ids.Contains(x.IdStavke))
+                .Where(x => x.Sala == receipt.Sala && x.IdNarudzbe == receipt.IdStola && ids.Contains(x.IdStavke))
                 .ToDictionaryAsync(x => x.IdStavke);
 
             foreach (var line in receipt.Lines)

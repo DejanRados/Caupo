@@ -38,8 +38,11 @@ namespace Caupo.Server
         public async Task Ready()
         {
             await Clients.Caller.SendAsync("LayoutChanged", Context.ConnectionAborted);
+
             await Clients.Caller.SendAsync("OrdersChanged",
                 new MobileUpdatesService.OrderChanges(true, []), Context.ConnectionAborted);
+
+            await _updates.SendInitialTurnoverAsync(Context.ConnectionId, Context.ConnectionAborted);
         }
 
         public Task<MobileUpdatesService.OrderApprovalReply> RequestOrderMerge(string sourceSala, int sourceIdStola,

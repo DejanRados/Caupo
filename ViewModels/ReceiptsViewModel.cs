@@ -1133,9 +1133,6 @@ namespace Caupo.ViewModels
             if (SelectedReceipt == null)
                 return FiscalResult.Failed("Nije odabran račun.");
 
-            if (SelectedReceipt == null)
-                return FiscalResult.Failed("Nije odabran račun.");
-
             if (string.Equals(SelectedReceipt.Reklamiran, "DA", StringComparison.OrdinalIgnoreCase))
                 return FiscalResult.Failed("Ovaj račun je već storniran odnosno reklamiran.");
 
@@ -1148,19 +1145,24 @@ namespace Caupo.ViewModels
             if (StavkeRacuna.Count == 0)
                 return FiscalResult.Failed("Odabrani račun nema stavki.");
 
+            string? originalWorker = SelectedReceipt.Radnik;
+            FiscalResult result;
+
             if (IsCroatia)
-                return await StornirajRacunHrvatskaAsync();
+                result = await StornirajRacunHrvatskaAsync();
+            else if (IsSerbia)
+                result = await StornirajRacunSrbijaAsync();
+            else if (IsRs)
+                result = await StornirajRacunRsAsync();
+            else if (IsFederation)
+                result = await StornirajRacunFederacijaAsync();
+            else
+                return FiscalResult.Failed("Storno nije podržan za odabranu državu.");
 
-            if (IsSerbia)
-                return await StornirajRacunSrbijaAsync();
+            if (result.SavedToDatabase && int.TryParse(originalWorker, out int workerId))
+                _ = Caupo.Server.MobileUpdatesService.NotifyWaiterTurnoverChangedAsync(workerId);
 
-            if (IsRs)
-                return await StornirajRacunRsAsync();
-
-            if (IsFederation)
-                return await StornirajRacunFederacijaAsync();
-
-            return FiscalResult.Failed("Storno nije podržan za odabranu državu.");
+            return result;
         }
 
 
