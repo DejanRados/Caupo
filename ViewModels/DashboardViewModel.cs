@@ -1,5 +1,7 @@
 ﻿using Caupo.Data;
+using Caupo.Models;
 using CommunityToolkit.Mvvm.Input;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -84,6 +86,7 @@ namespace Caupo.ViewModels
             set
             {
                 if (_selectedReport == value) return;
+
                 _selectedReport = value;
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(IsArticleReport));
@@ -125,6 +128,7 @@ namespace Caupo.ViewModels
                 if (ReferenceEquals(_selectedWorker, value)) return;
                 _selectedWorker = value;
                 OnPropertyChanged();
+
                 if (IsWorkerReport) ShowWorkerArticles();
             }
         }
@@ -161,15 +165,20 @@ namespace Caupo.ViewModels
         public ImageSource? TurnoverImage => _turnoverImage;
         public string TurnoverError => _turnoverError;
         public string TurnoverModeText => _turnoverYearly ? "Godišnji" : "Mjesečni";
-        public string TurnoverPeriodText => _turnoverYearly ? _turnoverPeriod.ToString("yyyy", CultureInfo.InvariantCulture) :
-            _turnoverPeriod.ToString("MMMM yyyy", CultureInfo.GetCultureInfo("bs-BA"));
+
+        public string TurnoverPeriodText => _turnoverYearly
+            ? _turnoverPeriod.ToString("yyyy", CultureInfo.InvariantCulture)
+            : _turnoverPeriod.ToString("MMMM yyyy", CultureInfo.GetCultureInfo("bs-BA"));
 
         public async Task ToggleTurnoverModeAsync()
         {
             _turnoverYearly = !_turnoverYearly;
             _turnoverPeriod = new DateTime(DateTime.Today.Year, _turnoverYearly ? 1 : DateTime.Today.Month, 1);
+
+            OnPropertyChanged(nameof(TurnoverYearly));
             OnPropertyChanged(nameof(TurnoverModeText));
             OnPropertyChanged(nameof(TurnoverPeriodText));
+
             await LoadTurnoverAsync();
         }
 
@@ -177,20 +186,25 @@ namespace Caupo.ViewModels
         {
             _turnoverPeriod = _turnoverYearly ? _turnoverPeriod.AddYears(direction) : _turnoverPeriod.AddMonths(direction);
             OnPropertyChanged(nameof(TurnoverPeriodText));
+
             await LoadTurnoverAsync();
         }
 
         public async Task LoadTurnoverAsync()
         {
             int request = ++_turnoverRequest;
+
             DateTime start = new(_turnoverPeriod.Year, _turnoverYearly ? 1 : _turnoverPeriod.Month, 1);
             DateTime end = _turnoverYearly ? start.AddYears(1) : start.AddMonths(1);
             var key = (_turnoverYearly, start.Year, _turnoverYearly ? 0 : start.Month);
+
             _turnoverLoading = true;
             _turnoverDays = null;
             _turnoverImage = null;
             OnPropertyChanged(nameof(TurnoverImage));
+
             _turnoverError = string.Empty;
+
             OnPropertyChanged(nameof(TurnoverLoading));
             OnPropertyChanged(nameof(TurnoverError));
 
@@ -199,37 +213,52 @@ namespace Caupo.ViewModels
                 if (!_turnoverCache.TryGetValue(key, out decimal[,]? days))
                 {
                     days = new decimal[(end - start).Days, 3];
+
                     await using var db = new AppDbContext();
                     await db.Database.OpenConnectionAsync();
+
                     try
                     {
                         await using DbCommand command = CreateCommand(db.Database.GetDbConnection(), TurnoverSql, start, end);
                         await using DbDataReader reader = await command.ExecuteReaderAsync();
+
                         while (await reader.ReadAsync())
                         {
                             string dateText = reader.GetString(0);
-                            if (!DateTime.TryParseExact(dateText, "yyyy-MM-dd", CultureInfo.InvariantCulture,
-                                DateTimeStyles.None, out DateTime day)) continue;
+
+                            if (!DateTime.TryParseExact(dateText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime day))
+                                continue;
+
                             int dayIndex = (day - start).Days;
                             int type = reader.IsDBNull(1) ? 2 : Convert.ToInt32(reader.GetValue(1), CultureInfo.InvariantCulture);
+
                             if (dayIndex >= 0 && dayIndex < days.GetLength(0))
-                                days[dayIndex, type is 0 or 1 ? type : 2] += ReadDecimal(reader, 2);
+                                days[dayIndex, type is 0 or 1 ? type : 2] += ReadMoney(reader, 2);
                         }
                     }
-                    finally { await db.Database.CloseConnectionAsync(); }
+                    finally
+                    {
+                        await db.Database.CloseConnectionAsync();
+                    }
+
                     _turnoverCache[key] = days;
                 }
+
                 if (request != _turnoverRequest) return;
+
                 _turnoverDays = days;
                 _turnoverImage = BuildTurnoverImage(days, start);
+
                 OnPropertyChanged(nameof(TurnoverImage));
             }
             catch (Exception ex)
             {
                 if (request != _turnoverRequest) return;
+
                 _turnoverDays = null;
                 _turnoverImage = null;
                 _turnoverError = "Greška grafikona: " + ex.Message;
+
                 OnPropertyChanged(nameof(TurnoverImage));
                 OnPropertyChanged(nameof(TurnoverError));
             }
@@ -256,16 +285,23 @@ namespace Caupo.ViewModels
             if (x < 0d || x >= plotWidth) return null;
 
             int index = (int)(x / slotWidth);
+
             return new DateTime(_turnoverPeriod.Year, _turnoverYearly ? 1 : _turnoverPeriod.Month, 1).AddDays(index);
         }
 
         public string? GetTurnoverTooltip(double fraction)
         {
             DateTime? day = GetTurnoverDate(fraction);
+
             if (day == null || _turnoverDays == null) return null;
+
             DateTime start = new(_turnoverPeriod.Year, _turnoverYearly ? 1 : _turnoverPeriod.Month, 1);
             int index = (day.Value - start).Days;
-            decimal sank = _turnoverDays[index, 0], kuhinja = _turnoverDays[index, 1], ostalo = _turnoverDays[index, 2];
+
+            decimal sank = _turnoverDays[index, 0];
+            decimal kuhinja = _turnoverDays[index, 1];
+            decimal ostalo = _turnoverDays[index, 2];
+
             return $"{day:dd.MM.yyyy.}\nŠank: {sank:N2}\nKuhinja: {kuhinja:N2}\nOstalo: {ostalo:N2}\nUkupno: {sank + kuhinja + ostalo:N2}";
         }
 
@@ -288,6 +324,7 @@ namespace Caupo.ViewModels
             double totalHeight = topPadding + chartHeight + bottomLabelHeight;
 
             decimal max = 0m;
+
             for (int i = 0; i < count; i++)
                 max = Math.Max(max, days[i, 0] + days[i, 1] + days[i, 2]);
 
@@ -300,10 +337,10 @@ namespace Caupo.ViewModels
 
             Brush[] colors =
             {
-        new SolidColorBrush(Color.FromRgb(52, 138, 215)),
-        new SolidColorBrush(Color.FromRgb(241, 171, 63)),
-        new SolidColorBrush(Color.FromRgb(41, 174, 145))
-    };
+                new SolidColorBrush(Color.FromRgb(52, 138, 215)),
+                new SolidColorBrush(Color.FromRgb(241, 171, 65)),
+                new SolidColorBrush(Color.FromRgb(41, 174, 145))
+            };
 
             var gridBrush = new SolidColorBrush(Color.FromArgb(45, 140, 150, 155));
             var labelBrush = new SolidColorBrush(Color.FromRgb(185, 195, 200));
@@ -318,16 +355,11 @@ namespace Caupo.ViewModels
                 foreach (decimal value in axisLabels)
                 {
                     double y = baseline - (double)(value / axisTop) * chartHeight;
+
                     dc.DrawRectangle(gridBrush, null, new Rect(leftAxisWidth, y, plotWidth, 0.45));
 
-                    var label = new FormattedText(
-                        value.ToString("N0", CultureInfo.InvariantCulture),
-                        CultureInfo.InvariantCulture,
-                        FlowDirection.LeftToRight,
-                        new Typeface("Segoe UI"),
-                        9,
-                        labelBrush,
-                        1.0);
+                    var label = new FormattedText(value.ToString("N0", CultureInfo.InvariantCulture),
+                        CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 9, labelBrush, 1.0);
 
                     dc.DrawText(label, new Point(leftAxisWidth - label.Width - 7, y - label.Height / 2));
                 }
@@ -340,25 +372,22 @@ namespace Caupo.ViewModels
                     for (int type = 0; type < 3; type++)
                     {
                         decimal value = days[i, type];
+
                         if (value <= 0m) continue;
 
                         double height = (double)(value / axisTop) * chartHeight;
                         bottom -= height;
+
                         dc.DrawRectangle(colors[type], null, new Rect(x, bottom, barWidth, height));
                     }
 
                     if (monthly)
                     {
-                        var label = new FormattedText(
-                            (i + 1).ToString(CultureInfo.InvariantCulture),
-                            CultureInfo.InvariantCulture,
-                            FlowDirection.LeftToRight,
-                            new Typeface("Segoe UI"),
-                            8,
-                            labelBrush,
-                            1.0);
+                        var label = new FormattedText((i + 1).ToString(CultureInfo.InvariantCulture),
+                            CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 8, labelBrush, 1.0);
 
                         double labelX = leftAxisWidth + i * slotWidth + (slotWidth - label.Width) / 2d;
+
                         dc.DrawText(label, new Point(labelX, baseline + 2d));
                     }
                     else if (i > 0 && start.AddDays(i).Day == 1)
@@ -370,15 +399,18 @@ namespace Caupo.ViewModels
             }
 
             drawing.Freeze();
+
             var image = new DrawingImage(drawing);
+
             image.Freeze();
+
             return image;
         }
 
         private const string TurnoverSql = @"
             SELECT substr(r.Datum, 1, 10), COALESCE(s.VrstaArtikla, 2),
                    COALESCE(SUM(CASE WHEN r.Reklamiran = 'DA' COLLATE NOCASE THEN 0
-                       ELSE COALESCE(s.Kolicina, 0) * COALESCE(s.Cijena, 0) END), 0)
+                       ELSE caupo_line_cents(s.Kolicina, s.Cijena) END), 0)
             FROM tblRacuni r
             INNER JOIN tblRacunStavke s ON s.BrojRacuna = r.BrojRacuna
             WHERE r.Datum >= @od AND r.Datum < @do
@@ -393,7 +425,7 @@ namespace Caupo.ViewModels
 
         public IReadOnlyList<PieSlice> CategoryPie => BuildPie(
             ("Šank", Sank, Color.FromRgb(52, 138, 215)),
-            ("Kuhinja", Kuhinja, Color.FromRgb(241, 171, 63)),
+            ("Kuhinja", Kuhinja, Color.FromRgb(241, 171, 145)),
             ("Ostalo", Ostalo, Color.FromRgb(41, 174, 145)));
 
         public IReadOnlyList<PieSlice> WorkerPie => BuildPie(Radnici.Select(worker =>
@@ -426,8 +458,10 @@ namespace Caupo.ViewModels
         private static IReadOnlyList<PieSlice> BuildPie(params (string Name, decimal Value, Color Color)[] values)
         {
             const double center = 66, radius = 62, labelRadius = 39;
+
             var valid = values.Where(x => x.Value > 0).ToArray();
             decimal total = valid.Sum(x => x.Value);
+
             if (total <= 0) return Array.Empty<PieSlice>();
 
             var result = new List<PieSlice>(valid.Length);
@@ -438,6 +472,7 @@ namespace Caupo.ViewModels
                 double percentage = (double)(value / total * 100m);
                 double sweep = percentage * 3.6;
                 double middle = (angle + sweep / 2) * Math.PI / 180;
+
                 Geometry geometry;
 
                 if (sweep >= 359.999)
@@ -448,15 +483,20 @@ namespace Caupo.ViewModels
                 {
                     double startRadians = angle * Math.PI / 180;
                     double endRadians = (angle + sweep) * Math.PI / 180;
-                    var start = new Point(center + radius * Math.Cos(startRadians),
-                        center + radius * Math.Sin(startRadians));
-                    var end = new Point(center + radius * Math.Cos(endRadians),
-                        center + radius * Math.Sin(endRadians));
 
-                    var figure = new PathFigure { StartPoint = new Point(center, center), IsClosed = true, IsFilled = true };
+                    var start = new Point(center + radius * Math.Cos(startRadians), center + radius * Math.Sin(startRadians));
+                    var end = new Point(center + radius * Math.Cos(endRadians), center + radius * Math.Sin(endRadians));
+
+                    var figure = new PathFigure
+                    {
+                        StartPoint = new Point(center, center),
+                        IsClosed = true,
+                        IsFilled = true
+                    };
+
                     figure.Segments.Add(new LineSegment(start, true));
-                    figure.Segments.Add(new ArcSegment(end, new Size(radius, radius), 0,
-                        sweep > 180, SweepDirection.Clockwise, true));
+                    figure.Segments.Add(new ArcSegment(end, new Size(radius, radius), 0, sweep > 180, SweepDirection.Clockwise, true));
+
                     geometry = new PathGeometry(new[] { figure });
                 }
 
@@ -470,8 +510,10 @@ namespace Caupo.ViewModels
                     LabelX = center + labelRadius * Math.Cos(middle) - 23,
                     LabelY = center + labelRadius * Math.Sin(middle) - 9
                 });
+
                 angle += sweep;
             }
+
             return result;
         }
 
@@ -490,10 +532,12 @@ namespace Caupo.ViewModels
         private async Task ShowTodayAsync()
         {
             if (IsLoading) return;
+
             OdDatuma = DateTime.Today;
             DoDatuma = DateTime.Today;
             OdVrijeme = "00:00";
             DoVrijeme = "23:59";
+
             await RefreshAsync();
         }
 
@@ -512,6 +556,7 @@ namespace Caupo.ViewModels
                 if (IsStockReport)
                 {
                     DateTime dan = OdDatuma!.Value.Date;
+
                     var stock = await db.KnjigaKuhinje.AsNoTracking()
                         .Where(x => x.Datum >= dan && x.Datum < dan.AddDays(1))
                         .OrderBy(x => x.Artikl)
@@ -536,6 +581,7 @@ namespace Caupo.ViewModels
                             Kolicina = x.Zaliha ?? 0m
                         }));
                     }
+
                     return;
                 }
 
@@ -549,6 +595,7 @@ namespace Caupo.ViewModels
                 var summaries = new Dictionary<string, WorkerSummary>();
                 var articles = new List<ArticleSummary>();
                 var workerArticles = new Dictionary<string, List<ArticleSummary>>();
+
                 string? previousWorkerId = SelectedWorker?.Id;
 
                 decimal bruto = 0m, reklamirano = 0m, gotovina = 0m;
@@ -556,6 +603,7 @@ namespace Caupo.ViewModels
                 decimal sank = 0m, kuhinja = 0m, ostalo = 0m;
 
                 await db.Database.OpenConnectionAsync();
+
                 try
                 {
                     DbConnection connection = db.Database.GetDbConnection();
@@ -563,6 +611,7 @@ namespace Caupo.ViewModels
                     await using (var command = CreateCommand(connection, PaymentsSql, od, doExclusive))
                     {
                         await using var reader = await command.ExecuteReaderAsync();
+
                         while (await reader.ReadAsync())
                         {
                             string workerId = reader.IsDBNull(0) ? string.Empty :
@@ -571,8 +620,8 @@ namespace Caupo.ViewModels
                             int paymentType = reader.IsDBNull(1) ? -1 :
                                 Convert.ToInt32(reader.GetValue(1), CultureInfo.InvariantCulture);
 
-                            decimal grossAmount = ReadDecimal(reader, 2);
-                            decimal refundedAmount = ReadDecimal(reader, 3);
+                            decimal grossAmount = ReadMoney(reader, 2);
+                            decimal refundedAmount = ReadMoney(reader, 3);
                             decimal netAmount = grossAmount - refundedAmount;
 
                             bruto += grossAmount;
@@ -592,7 +641,12 @@ namespace Caupo.ViewModels
                                     && !string.IsNullOrWhiteSpace(found) ? found
                                     : string.IsNullOrWhiteSpace(workerId) ? "Nepoznat radnik" : $"Radnik #{workerId}";
 
-                                worker = new WorkerSummary { Id = workerId, Ime = name };
+                                worker = new WorkerSummary
+                                {
+                                    Id = workerId,
+                                    Ime = name
+                                };
+
                                 summaries.Add(workerId, worker);
                             }
 
@@ -612,12 +666,14 @@ namespace Caupo.ViewModels
                     await using (var command = CreateCommand(connection, CategoriesSql, od, doExclusive))
                     {
                         await using var reader = await command.ExecuteReaderAsync();
+
                         while (await reader.ReadAsync())
                         {
                             int type = reader.IsDBNull(0) ? 2 :
                                 Convert.ToInt32(reader.GetValue(0), CultureInfo.InvariantCulture);
 
-                            decimal amount = ReadDecimal(reader, 1);
+                            decimal amount = ReadMoney(reader, 1);
+
                             switch (type)
                             {
                                 case 0: sank += amount; break;
@@ -666,7 +722,8 @@ namespace Caupo.ViewModels
                                 Naziv = reader.IsDBNull(1) ? string.Empty : reader.GetString(1),
                                 JedinicaMjere = UnitName(unit),
                                 Cijena = ReadDecimal(reader, 3),
-                                Kolicina = ReadDecimal(reader, 4)
+                                Kolicina = ReadDecimal(reader, 4),
+                                Iznos = ReadMoney(reader, 5)
                             });
                         }
                     }
@@ -693,7 +750,8 @@ namespace Caupo.ViewModels
                                 Naziv = reader.IsDBNull(0) ? string.Empty : reader.GetString(0),
                                 JedinicaMjere = UnitName(unit),
                                 Cijena = ReadDecimal(reader, 2),
-                                Kolicina = ReadDecimal(reader, 3)
+                                Kolicina = ReadDecimal(reader, 3),
+                                Iznos = ReadMoney(reader, 5)
                             });
                         }
                     }
@@ -703,29 +761,27 @@ namespace Caupo.ViewModels
                     await db.Database.CloseConnectionAsync();
                 }
 
-                _bruto = Math.Round(bruto, 2, MidpointRounding.AwayFromZero);
-                _reklamirano = Math.Round(reklamirano, 2, MidpointRounding.AwayFromZero);
-                _gotovina = Math.Round(gotovina, 2, MidpointRounding.AwayFromZero);
-                _kartica = Math.Round(kartica, 2, MidpointRounding.AwayFromZero);
-                _cek = Math.Round(cek, 2, MidpointRounding.AwayFromZero);
-                _virman = Math.Round(virman, 2, MidpointRounding.AwayFromZero);
-                _sank = Math.Round(sank, 2, MidpointRounding.AwayFromZero);
-                _kuhinja = Math.Round(kuhinja, 2, MidpointRounding.AwayFromZero);
-                _ostalo = Math.Round(ostalo, 2, MidpointRounding.AwayFromZero);
+                _bruto = bruto;
+                _reklamirano = reklamirano;
+                _gotovina = gotovina;
+                _kartica = kartica;
+                _cek = cek;
+                _virman = virman;
+                _sank = sank;
+                _kuhinja = kuhinja;
+                _ostalo = ostalo;
 
                 _workerArticles = workerArticles;
+
                 Radnici.Clear();
 
                 foreach (var worker in summaries.Values.OrderByDescending(x => x.Neto).ThenBy(x => x.Ime))
-                {
-                    worker.RoundAmounts();
                     Radnici.Add(worker);
-                }
 
                 if (IsWorkerReport)
                 {
-                    SelectedWorker = Radnici.FirstOrDefault(x => x.Id == previousWorkerId)
-                        ?? Radnici.FirstOrDefault();
+                    SelectedWorker = Radnici.FirstOrDefault(x => x.Id == previousWorkerId) ?? Radnici.FirstOrDefault();
+
                     ShowWorkerArticles();
                 }
                 else
@@ -733,11 +789,13 @@ namespace Caupo.ViewModels
                     SelectedWorker = null;
                     SetArticles(articles);
                 }
+
                 NotifyTotals();
             }
             catch (Exception ex)
             {
                 if (IsStockReport) SetArticles(Array.Empty<ArticleSummary>());
+
                 ErrorMessage = "Greška pri učitavanju Dashboarda: " + ex.Message;
             }
             finally
@@ -755,9 +813,12 @@ namespace Caupo.ViewModels
         private void SetArticles(IEnumerable<ArticleSummary> articles)
         {
             Artikli.Clear();
+
             foreach (var article in articles.OrderBy(x => x.Naziv).ThenBy(x => x.Cijena))
                 Artikli.Add(article);
+
             _artikliUkupno = Artikli.Sum(x => x.Iznos);
+
             OnPropertyChanged(nameof(ArtikliUkupno));
             OnPropertyChanged(nameof(NemaArtikala));
         }
@@ -777,10 +838,12 @@ namespace Caupo.ViewModels
             {
                 od = OdDatuma.Value.Date;
                 doExclusive = od.AddDays(1);
+
                 return true;
             }
 
             const string format = @"hh\:mm";
+
             if (!TimeSpan.TryParseExact(OdVrijeme, format, CultureInfo.InvariantCulture, out TimeSpan startTime) ||
                 !TimeSpan.TryParseExact(DoVrijeme, format, CultureInfo.InvariantCulture, out TimeSpan endTime) ||
                 startTime >= TimeSpan.FromDays(1) || endTime >= TimeSpan.FromDays(1))
@@ -797,39 +860,54 @@ namespace Caupo.ViewModels
                 ErrorMessage = "Završetak perioda mora biti poslije početka.";
                 return false;
             }
+
             return true;
         }
 
         private static DbCommand CreateCommand(DbConnection connection, string sql, DateTime od, DateTime doExclusive)
         {
+            var sqlite = (SqliteConnection)connection;
+
+            sqlite.CreateFunction<decimal?, decimal?, long>("caupo_line_cents",
+                (quantity, price) => checked((long)(RacunStavka.CalculateTotalAmount(quantity ?? 0m, price ?? 0m) * 100m)),
+                isDeterministic: true);
+
             DbCommand command = connection.CreateCommand();
+
             command.CommandText = sql;
 
             DbParameter start = command.CreateParameter();
             start.ParameterName = "@od";
             start.DbType = DbType.DateTime;
             start.Value = od;
+
             command.Parameters.Add(start);
 
             DbParameter end = command.CreateParameter();
             end.ParameterName = "@do";
             end.DbType = DbType.DateTime;
             end.Value = doExclusive;
+
             command.Parameters.Add(end);
+
             return command;
         }
 
         private static decimal ReadDecimal(DbDataReader reader, int column)
         {
             if (reader.IsDBNull(column)) return 0m;
+
             return Convert.ToDecimal(reader.GetValue(column), CultureInfo.InvariantCulture);
         }
+
+        private static decimal ReadMoney(DbDataReader reader, int column) =>
+            reader.IsDBNull(column) ? 0m : reader.GetInt64(column) / 100m;
 
         private const string PaymentsSql = @"
             WITH ReceiptTotals AS
             (
                 SELECT r.BrojRacuna, r.Radnik, r.NacinPlacanja, r.Reklamiran,
-                       ROUND(SUM(COALESCE(s.Kolicina, 0) * COALESCE(s.Cijena, 0)), 2) AS Iznos
+                       SUM(caupo_line_cents(s.Kolicina, s.Cijena)) AS Iznos
                 FROM tblRacuni r
                 INNER JOIN tblRacunStavke s ON s.BrojRacuna = r.BrojRacuna
                 WHERE r.Datum >= @od AND r.Datum < @do
@@ -846,7 +924,7 @@ namespace Caupo.ViewModels
             SELECT COALESCE(s.VrstaArtikla, 2) AS Vrsta,
                    COALESCE(SUM(
                        CASE WHEN r.Reklamiran = 'DA' COLLATE NOCASE THEN 0
-                            ELSE COALESCE(s.Kolicina, 0) * COALESCE(s.Cijena, 0) END
+                            ELSE caupo_line_cents(s.Kolicina, s.Cijena) END
                    ), 0) AS Iznos
             FROM tblRacunStavke s
             INNER JOIN tblRacuni r ON r.BrojRacuna = s.BrojRacuna
@@ -856,7 +934,8 @@ namespace Caupo.ViewModels
 
         private const string ArticlesSql = @"
             SELECT COALESCE(s.Artikl, ''), s.JedinicaMjere, COALESCE(s.Cijena, 0),
-                   SUM(COALESCE(s.Kolicina, 0)), COALESCE(s.VrstaArtikla, 2)
+                   SUM(COALESCE(s.Kolicina, 0)), COALESCE(s.VrstaArtikla, 2),
+                   SUM(caupo_line_cents(s.Kolicina, s.Cijena))
             FROM tblRacunStavke s
             INNER JOIN tblRacuni r ON r.BrojRacuna = s.BrojRacuna
             WHERE r.Datum >= @od AND r.Datum < @do
@@ -867,7 +946,8 @@ namespace Caupo.ViewModels
 
         private const string WorkerArticlesSql = @"
             SELECT COALESCE(r.Radnik, ''), COALESCE(s.Artikl, ''), s.JedinicaMjere,
-                   COALESCE(s.Cijena, 0), SUM(COALESCE(s.Kolicina, 0))
+                   COALESCE(s.Cijena, 0), SUM(COALESCE(s.Kolicina, 0)),
+                   SUM(caupo_line_cents(s.Kolicina, s.Cijena))
             FROM tblRacunStavke s
             INNER JOIN tblRacuni r ON r.BrojRacuna = s.BrojRacuna
             WHERE r.Datum >= @od AND r.Datum < @do
@@ -910,7 +990,7 @@ namespace Caupo.ViewModels
             public string JedinicaMjere { get; set; } = string.Empty;
             public decimal Cijena { get; set; }
             public decimal Kolicina { get; set; }
-            public decimal Iznos => Cijena * Kolicina;
+            public decimal Iznos { get; set; }
         }
 
         private void NotifyTotals()
@@ -934,7 +1014,9 @@ namespace Caupo.ViewModels
         private void Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
         {
             if (EqualityComparer<T>.Default.Equals(field, value)) return;
+
             field = value;
+
             OnPropertyChanged(name);
         }
 
@@ -947,6 +1029,7 @@ namespace Caupo.ViewModels
         {
             public string Id { get; set; } = string.Empty;
             public string Ime { get; set; } = string.Empty;
+
             public decimal Bruto { get; set; }
             public decimal Reklamirano { get; set; }
             public decimal Neto => Bruto - Reklamirano;
@@ -954,16 +1037,6 @@ namespace Caupo.ViewModels
             public decimal Kartica { get; set; }
             public decimal Cek { get; set; }
             public decimal Virman { get; set; }
-
-            public void RoundAmounts()
-            {
-                Bruto = Math.Round(Bruto, 2, MidpointRounding.AwayFromZero);
-                Reklamirano = Math.Round(Reklamirano, 2, MidpointRounding.AwayFromZero);
-                Gotovina = Math.Round(Gotovina, 2, MidpointRounding.AwayFromZero);
-                Kartica = Math.Round(Kartica, 2, MidpointRounding.AwayFromZero);
-                Cek = Math.Round(Cek, 2, MidpointRounding.AwayFromZero);
-                Virman = Math.Round(Virman, 2, MidpointRounding.AwayFromZero);
-            }
         }
     }
 }

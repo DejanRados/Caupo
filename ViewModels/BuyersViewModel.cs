@@ -1,7 +1,9 @@
 ﻿using Caupo.Data;
+using Caupo.Models;
 using Caupo.Views;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Data.Sqlite;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -12,23 +14,15 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
-
 using SearchSuggestion = Caupo.UserControls.SearchSuggestion;
-
 using static Caupo.Data.DatabaseTables;
-
 
 namespace Caupo.ViewModels
 {
     public partial class BuyersViewModel : INotifyPropertyChanged
     {
-
-
-
-
         public ObservableCollection<DatabaseTables.TblKupci> Buyers { get; set; } = new ObservableCollection<DatabaseTables.TblKupci>();
         public ObservableCollection<DatabaseTables.TblRacuni> Receipts { get; set; } = new ObservableCollection<DatabaseTables.TblRacuni>();
-
         public ObservableCollection<DatabaseTables.TblRacunStavka> ReceiptItems { get; set; } = new ObservableCollection<DatabaseTables.TblRacunStavka>();
 
         private DatabaseTables.TblRacuni? _selectedReceipt;
@@ -41,6 +35,7 @@ namespace Caupo.ViewModels
                 {
                     _selectedReceipt = value;
                     OnPropertyChanged(nameof(SelectedReceipt));
+
                     if (value == null)
                         ReceiptItems.Clear();
                     else
@@ -50,7 +45,6 @@ namespace Caupo.ViewModels
         }
 
         private DatabaseTables.TblKupci? _selectedBuyer;
-
         public DatabaseTables.TblKupci? SelectedBuyer
         {
             get => _selectedBuyer;
@@ -60,6 +54,7 @@ namespace Caupo.ViewModels
                 {
                     _selectedBuyer = value;
                     OnPropertyChanged(nameof(SelectedBuyer));
+
                     if (value == null)
                     {
                         Receipts.Clear();
@@ -67,12 +62,12 @@ namespace Caupo.ViewModels
                     }
                     else
                         _ = LoadReceiptsAsync(value);
+
                     EditBuyerCommand.NotifyCanExecuteChanged();
                     DeleteBuyerCommand.NotifyCanExecuteChanged();
                 }
             }
         }
-
 
         private DatabaseTables.TblFirma? _firma;
         public DatabaseTables.TblFirma? Firma
@@ -81,14 +76,11 @@ namespace Caupo.ViewModels
             set
             {
                 _firma = value;
-                OnPropertyChanged(nameof(Firma)); // ako implementiraš INotifyPropertyChanged
+                OnPropertyChanged(nameof(Firma));
             }
         }
 
-
-
         private ObservableCollection<TblKupci>? buyersFilter;
-
         public ObservableCollection<TblKupci>? BuyersFilter
         {
             get => buyersFilter;
@@ -99,8 +91,6 @@ namespace Caupo.ViewModels
                 OnPropertyChanged(nameof(SearchSuggestions));
             }
         }
-
-
 
         public IEnumerable<SearchSuggestion> SearchSuggestions =>
             (BuyersFilter ?? Enumerable.Empty<TblKupci>())
@@ -122,18 +112,19 @@ namespace Caupo.ViewModels
                 {
                     _searchText = value;
                     OnPropertyChanged(nameof(SearchText));
-                    Debug.WriteLine($"SearchText changed to: ");  // Dodaj log za testiranje
+                    Debug.WriteLine($"SearchText changed to: ");
                     FilterItems(_searchText);
                 }
             }
         }
 
-
         public event Func<TblKupci?, TblKupci?>? OpenBuyerPopupRequested;
         public event Func<string, bool?>? ConfirmDeleteRequested;
 
+        // ============================================================
+        // NAVIGACIJA
+        // ============================================================
 
-        // Navigacija kroz trenutno filtriranu listu kupaca.
         public IRelayCommand FirstBuyerCommand { get; }
         public IRelayCommand PreviousBuyerCommand { get; }
         public IRelayCommand NextBuyerCommand { get; }
@@ -153,22 +144,21 @@ namespace Caupo.ViewModels
                 return;
 
             int index = BuyersFilter.IndexOf(SelectedBuyer);
+
             if (index < 0)
             {
-                SelectedBuyer = direction > 0
-                    ? BuyersFilter[0]
-                    : BuyersFilter[BuyersFilter.Count - 1];
+                SelectedBuyer = direction > 0 ? BuyersFilter[0] : BuyersFilter[BuyersFilter.Count - 1];
                 return;
             }
 
             int next = index + direction;
+
             if (next >= 0 && next < BuyersFilter.Count)
                 SelectedBuyer = BuyersFilter[next];
         }
 
         public BuyersViewModel()
         {
-
             FirstBuyerCommand = new RelayCommand(() => NavigateToBuyer(0));
             PreviousBuyerCommand = new RelayCommand(() => NavigateBuyer(-1));
             NextBuyerCommand = new RelayCommand(() => NavigateBuyer(1));
@@ -182,25 +172,30 @@ namespace Caupo.ViewModels
             Debug.WriteLine("SearchText = " + SearchText);
         }
 
-        // --- RelayCommand za Edit ---
-        [RelayCommand(CanExecute = nameof(CanEditDelete))]
+        // ============================================================
+        // UREĐIVANJE KUPCA
+        // ============================================================
 
+        [RelayCommand(CanExecute = nameof(CanEditDelete))]
         private async Task EditBuyerAsync()
         {
             if (SelectedBuyer == null || SelectedBuyer.Kupac == "Gradjani")
                 return;
 
             var updated = OpenBuyerPopupRequested?.Invoke(SelectedBuyer);
+
             if (updated != null)
             {
                 using var db = new AppDbContext();
+
                 db.Kupci.Update(updated);
                 await db.SaveChangesAsync();
 
-                // Update ObservableCollection
                 var index = Buyers.IndexOf(SelectedBuyer);
+
                 if (index >= 0)
                     Buyers[index] = updated;
+
                 FilterItems(SearchText);
                 SelectedBuyer = updated;
             }
@@ -210,9 +205,11 @@ namespace Caupo.ViewModels
         private async Task AddBuyerAsync()
         {
             var newBuyer = OpenBuyerPopupRequested?.Invoke(null);
+
             if (newBuyer != null)
             {
                 using var db = new AppDbContext();
+
                 db.Kupci.Add(newBuyer);
                 await db.SaveChangesAsync();
 
@@ -222,10 +219,8 @@ namespace Caupo.ViewModels
             }
         }
 
-
-
         private bool CanEditDelete() => SelectedBuyer != null;
-        // --- RelayCommand za Delete (isto princip) ---
+
         [RelayCommand(CanExecute = nameof(CanEditDelete))]
         private async Task DeleteBuyerAsync()
         {
@@ -237,7 +232,9 @@ namespace Caupo.ViewModels
             if (result == true)
             {
                 using var db = new AppDbContext();
+
                 var kupacDb = await db.Kupci.FirstOrDefaultAsync(k => k.IdKupca == SelectedBuyer.IdKupca);
+
                 if (kupacDb != null)
                 {
                     db.Kupci.Remove(kupacDb);
@@ -250,12 +247,13 @@ namespace Caupo.ViewModels
             }
         }
 
+        // ============================================================
+        // UČITAVANJE PODATAKA
+        // ============================================================
+
         public async Task InitializeAsync()
         {
-            await Task.WhenAll(
-                LoadBuyersAsync(),
-                LoadFirmaAsync()
-            );
+            await Task.WhenAll(LoadBuyersAsync(), LoadFirmaAsync());
         }
 
         public async Task LoadBuyersAsync()
@@ -264,8 +262,7 @@ namespace Caupo.ViewModels
             {
                 using var db = new AppDbContext();
 
-                var buyers = await db.Kupci
-                    .AsNoTracking()
+                var buyers = await db.Kupci.AsNoTracking()
                     .OrderBy(k => k.Kupac)
                     .ToListAsync();
 
@@ -292,6 +289,7 @@ namespace Caupo.ViewModels
             try
             {
                 using var db = new AppDbContext();
+
                 Firma = await db.Firma.AsNoTracking().FirstOrDefaultAsync();
                 OnPropertyChanged(nameof(Firma));
             }
@@ -301,6 +299,9 @@ namespace Caupo.ViewModels
             }
         }
 
+        // ============================================================
+        // RAČUNI KUPCA
+        // ============================================================
 
         public async Task LoadReceiptsAsync(TblKupci kupac)
         {
@@ -311,29 +312,54 @@ namespace Caupo.ViewModels
             {
                 using var db = new AppDbContext();
 
-                var receipts = await db.Racuni
-                          .Where(r => r.Kupac == kupac.Kupac)
-                          .OrderBy(r => r.BrojRacuna)
-                          .AsNoTracking()
-                          .Select(r => new TblRacuni
-                          {
-                              BrojRacuna = r.BrojRacuna,
-                              Kupac = r.Kupac,
-                              BrojFiskalnogRacuna = r.BrojFiskalnogRacuna,
-                              Datum = r.Datum,
+                var query = db.Racuni.AsNoTracking().Where(r => r.Kupac == kupac.Kupac);
 
-                              RadnikName = db.Radnici
-                                  .Where(rad => rad.IdRadnika.ToString() == r.Radnik)
-                                  .Select(rad => rad.Radnik)
-                                  .FirstOrDefault() ?? string.Empty,
+                var receipts = await query.OrderBy(r => r.BrojRacuna)
+                    .Select(r => new TblRacuni
+                    {
+                        BrojRacuna = r.BrojRacuna,
+                        Kupac = r.Kupac,
+                        BrojFiskalnogRacuna = r.BrojFiskalnogRacuna,
+                        Datum = r.Datum,
+                        NacinPlacanja = r.NacinPlacanja,
+                        RadnikName = db.Radnici
+                            .Where(rad => rad.IdRadnika.ToString() == r.Radnik)
+                            .Select(rad => rad.Radnik)
+                            .FirstOrDefault() ?? string.Empty
+                    }).ToListAsync();
 
-                              Iznos = db.RacunStavka
-                                  .Where(s => s.BrojRacuna == r.BrojRacuna)
-                                  .Sum(s => s.Cijena * s.Kolicina) ?? 0
-                          })
-                          .ToListAsync();
+                await db.Database.OpenConnectionAsync();
+
+                var connection = (SqliteConnection)db.Database.GetDbConnection();
+
+                connection.CreateFunction<decimal?, decimal?, long>("caupo_line_cents",
+                    (quantity, price) => checked((long)(RacunStavka.CalculateTotalAmount(quantity ?? 0m, price ?? 0m) * 100m)),
+                    isDeterministic: true);
+
+                using var command = connection.CreateCommand();
+
+                command.CommandText = @"
+                    SELECT r.BrojRacuna, COALESCE(SUM(caupo_line_cents(s.Kolicina, s.Cijena)), 0)
+                    FROM tblRacuni r
+                    INNER JOIN tblRacunStavke s ON s.BrojRacuna = r.BrojRacuna
+                    WHERE r.Kupac IS $kupac
+                    GROUP BY r.BrojRacuna;";
+
+                command.Parameters.AddWithValue("$kupac", (object?)kupac.Kupac ?? DBNull.Value);
+
+                var totals = new Dictionary<int, decimal>();
+
+                using (var reader = await command.ExecuteReaderAsync())
+                {
+                    while (await reader.ReadAsync())
+                        totals[reader.GetInt32(0)] = reader.GetInt64(1) / 100m;
+                }
+
+                foreach (var receipt in receipts)
+                    receipt.Iznos = totals.GetValueOrDefault(receipt.BrojRacuna);
 
                 Receipts.Clear();
+
                 foreach (var r in receipts)
                     Receipts.Add(r);
 
@@ -345,7 +371,6 @@ namespace Caupo.ViewModels
             }
         }
 
-
         public async Task LoadReceiptItemsAsync(TblRacuni racun)
         {
             if (racun == null)
@@ -355,13 +380,13 @@ namespace Caupo.ViewModels
             {
                 using var db = new AppDbContext();
 
-                var items = await db.RacunStavka
+                var items = await db.RacunStavka.AsNoTracking()
                     .Where(s => s.BrojRacuna == racun.BrojRacuna)
                     .OrderBy(s => s.IdStavke)
-                    .AsNoTracking()
                     .ToListAsync();
 
                 ReceiptItems.Clear();
+
                 foreach (var i in items)
                     ReceiptItems.Add(i);
             }
@@ -371,24 +396,29 @@ namespace Caupo.ViewModels
             }
         }
 
-
         public async Task<decimal> IznosRacuna(int brojRacuna)
         {
             using var db = new AppDbContext();
 
-            return await db.RacunStavka
+            var items = await db.RacunStavka.AsNoTracking()
                 .Where(x => x.BrojRacuna == brojRacuna)
-                .SumAsync(x => x.Kolicina * x.Cijena) ?? 0;
+                .Select(x => new { x.Kolicina, x.Cijena })
+                .ToListAsync();
+
+            return items.Sum(x => RacunStavka.CalculateTotalAmount(x.Kolicina ?? 0m, x.Cijena ?? 0m));
         }
+
+        // ============================================================
+        // KUPAC POPUP
+        // ============================================================
 
         private async Task<bool> OpenKupacPopupAsync(TblKupci? kupac = null)
         {
-
             var vm = new BuyerPopupViewModel(kupac);
+
             var window = new BuyerPopup
             {
-                DataContext = vm,
-                //Owner = Application.Current.MainWindow
+                DataContext = vm
             };
 
             var tcs = new TaskCompletionSource<bool>();
@@ -401,24 +431,22 @@ namespace Caupo.ViewModels
 
             window.ShowDialog();
 
-            if (tcs.Task.Result) // korisnik kliknuo Save
+            if (tcs.Task.Result)
             {
                 using var db = new AppDbContext();
 
                 if (kupac == null)
                 {
-                    // Novi kupac
                     db.Kupci.Add(vm.Model);
                     await db.SaveChangesAsync();
+
                     Buyers.Add(vm.Model);
                 }
                 else
                 {
-                    // Edit kupca
                     db.Kupci.Update(vm.Model);
                     await db.SaveChangesAsync();
 
-                    // update UI
                     var index = Buyers.IndexOf(kupac);
                     Buyers[index] = vm.Model;
                 }
@@ -440,11 +468,12 @@ namespace Caupo.ViewModels
 
             Debug.WriteLine("DeleteSelectedBuyerAsync: Pokušavam obrisati kupca: " + SelectedBuyer.Kupac);
 
-            // Pretpostavljam da već imaš YesNo popup
             YesNoPopup myMessageBox = new YesNoPopup();
+
             myMessageBox.WindowStartupLocation = WindowStartupLocation.CenterScreen;
             myMessageBox.MessageTitle.Text = "POTVRDA BRISANJA";
             myMessageBox.MessageText.Text = "Da li ste sigurni da želite obrisati kupca :" + Environment.NewLine + SelectedBuyer.Kupac + " ?";
+
             myMessageBox.ShowDialog();
 
             Debug.WriteLine("DeleteSelectedBuyerAsync: Kliknuo = " + myMessageBox.Kliknuo);
@@ -454,9 +483,9 @@ namespace Caupo.ViewModels
                 try
                 {
                     using var db = new AppDbContext();
+
                     Debug.WriteLine("DeleteSelectedBuyerAsync: Tražim kupca u bazi sa Id = " + SelectedBuyer.IdKupca);
 
-                    // Dobro je prvo dohvatiti entitet iz context-a
                     var kupacDb = await db.Kupci.FirstOrDefaultAsync(k => k.IdKupca == SelectedBuyer.IdKupca);
 
                     if (kupacDb == null)
@@ -466,15 +495,18 @@ namespace Caupo.ViewModels
                     }
 
                     db.Kupci.Remove(kupacDb);
+
                     var changes = await db.SaveChangesAsync();
+
                     Debug.WriteLine("DeleteSelectedBuyerAsync: Broj izbrisanih zapisa iz baze: " + changes);
 
-                    // Sada ukloni iz kolekcije
                     Buyers.Remove(SelectedBuyer);
                     BuyersFilter.Remove(SelectedBuyer);
+
                     Debug.WriteLine("DeleteSelectedBuyerAsync: Kupac uklonjen iz ObservableCollection.");
 
                     SelectedBuyer = Buyers.FirstOrDefault();
+
                     Debug.WriteLine("DeleteSelectedBuyerAsync: Novi SelectedBuyer = " + (SelectedBuyer?.Kupac ?? "null"));
                 }
                 catch (Exception ex)
@@ -488,12 +520,16 @@ namespace Caupo.ViewModels
             }
         }
 
-
         public event EventHandler<string?>? ErrorOccurred;
+
         protected virtual void OnErrorOccurred(string? message)
         {
             ErrorOccurred?.Invoke(this, message);
         }
+
+        // ============================================================
+        // PRETRAGA
+        // ============================================================
 
         public void FilterItems(string? searchtext)
         {
@@ -501,37 +537,33 @@ namespace Caupo.ViewModels
 
             var lowerSearch = (searchtext ?? string.Empty).ToLower();
 
-            var filtered = Buyers
-                .Where(a =>
-                    (a.JIB?.ToString() ?? string.Empty).ToLower().Contains(lowerSearch) ||
-                    (a.Kupac?.ToString() ?? string.Empty).ToLower().Contains(lowerSearch) ||
-                    (a.PDV?.ToString() ?? string.Empty).ToLower().Contains(lowerSearch) ||
-                    (a.Mjesto?.ToString() ?? string.Empty).ToLower().Contains(lowerSearch)
-                )
+            var filtered = Buyers.Where(a =>
+                (a.JIB?.ToString() ?? string.Empty).ToLower().Contains(lowerSearch) ||
+                (a.Kupac?.ToString() ?? string.Empty).ToLower().Contains(lowerSearch) ||
+                (a.PDV?.ToString() ?? string.Empty).ToLower().Contains(lowerSearch) ||
+                (a.Mjesto?.ToString() ?? string.Empty).ToLower().Contains(lowerSearch))
                 .ToList();
 
             BuyersFilter = new ObservableCollection<DatabaseTables.TblKupci>(filtered);
         }
 
+        // ============================================================
+        // FAKTURA
+        // ============================================================
+
         public void PrintFaktura(
             ObservableCollection<TblRacunStavka> stavkeFakture,
-            string nazivFirme,
-            string adresa,
-            string grad,
-            string jib,
-            string pdv,
-            string zr,
-            TblKupci kupac,
-            string brojFakture,
-            string brojFiskalnogRacuna,
-            DateTime datumIzdavanja,
-            string nacinPlacanja,
-            ImageSource logo = null)
+            string nazivFirme, string adresa, string grad, string jib, string pdv, string zr,
+            TblKupci kupac, string brojFakture, string brojFiskalnogRacuna,
+            DateTime datumIzdavanja, string nacinPlacanja, ImageSource logo = null)
         {
+            decimal ukupnoZaPlacanje = stavkeFakture.Sum(x => x.Iznos ?? 0m);
 
-            decimal? ukupanIznos = 0;
-            decimal? pdvIznos = 0;
-            decimal? ukupnoZaPlacanje = 0;
+            decimal pdvIznos = stavkeFakture.GroupBy(x => x.PoreskaStopaPostotak ?? 0m)
+                .Sum(g => Math.Round(g.Sum(x => x.Iznos ?? 0m) * g.Key / (100m + g.Key), 2, MidpointRounding.AwayFromZero));
+
+            decimal ukupanIznos = ukupnoZaPlacanje - pdvIznos;
+
             FlowDocument doc = new FlowDocument
             {
                 PageWidth = 700,
@@ -542,21 +574,24 @@ namespace Caupo.ViewModels
                 PagePadding = new Thickness(50)
             };
 
-            // === ZAGLAVLJE FAKTURE ===
+            // ========================================================
+            // ZAGLAVLJE FAKTURE
+            // ========================================================
+
             Table headerTable = new Table();
-            headerTable.Columns.Add(new TableColumn { Width = new GridLength(100) }); // logo
-            headerTable.Columns.Add(new TableColumn { Width = new GridLength(250) }); // podaci o firmi
-            headerTable.Columns.Add(new TableColumn { Width = new GridLength(350) }); // podaci o kupcu i broj fakture
+
+            headerTable.Columns.Add(new TableColumn { Width = new GridLength(100) });
+            headerTable.Columns.Add(new TableColumn { Width = new GridLength(250) });
+            headerTable.Columns.Add(new TableColumn { Width = new GridLength(350) });
 
             TableRowGroup trg = new TableRowGroup();
             headerTable.RowGroups.Add(trg);
 
-            // Prvi red - Logo i naslov
             TableRow titleRow = new TableRow();
             trg.Rows.Add(titleRow);
 
-            // --- Logo ---
             Paragraph logoPar = new Paragraph();
+
             if (logo != null)
             {
                 System.Windows.Controls.Image img = new System.Windows.Controls.Image
@@ -567,7 +602,6 @@ namespace Caupo.ViewModels
                     Stretch = Stretch.Uniform
                 };
 
-                // Konvertuj Image u Inline
                 InlineUIContainer logoContainer = new InlineUIContainer(img);
                 logoPar.Inlines.Add(logoContainer);
             }
@@ -579,11 +613,9 @@ namespace Caupo.ViewModels
             titleRow.Cells.Add(new TableCell(logoPar)
             {
                 BorderThickness = new Thickness(0),
-                TextAlignment = TextAlignment.Left,
-                //VerticalAlignment = VerticalAlignment.Top
+                TextAlignment = TextAlignment.Left
             });
 
-            // --- Naslov fakture ---
             Paragraph naslovFakture = new Paragraph
             {
                 TextAlignment = TextAlignment.Center,
@@ -591,14 +623,14 @@ namespace Caupo.ViewModels
                 FontWeight = FontWeights.Bold,
                 Margin = new Thickness(0, 10, 0, 0)
             };
+
             naslovFakture.Inlines.Add("FAKTURA");
+
             titleRow.Cells.Add(new TableCell(naslovFakture)
             {
-                BorderThickness = new Thickness(1),
-                //VerticalAlignment = VerticalAlignment.Top
+                BorderThickness = new Thickness(1)
             });
 
-            // --- Broj fakture - desno ---
             Paragraph brojFakturePar = new Paragraph
             {
                 TextAlignment = TextAlignment.Left,
@@ -606,21 +638,17 @@ namespace Caupo.ViewModels
                 FontWeight = FontWeights.Bold,
                 Margin = new Thickness(0, 10, 0, 0)
             };
+
             brojFakturePar.Inlines.Add($"Br: {brojFakture}");
 
             titleRow.Cells.Add(new TableCell(brojFakturePar)
             {
-                BorderThickness = new Thickness(0),
-                //VerticalAlignment = VerticalAlignment.Top
+                BorderThickness = new Thickness(0)
             });
 
-            // Drugi red - Podaci o firmi i kupcu
             TableRow dataRow = new TableRow();
             trg.Rows.Add(dataRow);
 
-
-
-            // --- Podaci o firmi ---
             Paragraph firmaPar = new Paragraph
             {
                 TextAlignment = TextAlignment.Left,
@@ -628,7 +656,7 @@ namespace Caupo.ViewModels
                 FontWeight = FontWeights.Medium,
                 Margin = new Thickness(0, 10, 0, 0)
             };
-            //firmaPar.Inlines.Add("PRODAVAC:\n");
+
             firmaPar.Inlines.Add(new Run(nazivFirme) { FontWeight = FontWeights.Bold });
             firmaPar.Inlines.Add(Environment.NewLine);
             firmaPar.Inlines.Add(adresa + Environment.NewLine);
@@ -639,12 +667,14 @@ namespace Caupo.ViewModels
 
             dataRow.Cells.Add(new TableCell(firmaPar)
             {
-                BorderThickness = new Thickness(0),
-                //VerticalAlignment = VerticalAlignment.Top
+                BorderThickness = new Thickness(0)
             });
-            // --- Prazna ćelija ispod naslova ---
-            dataRow.Cells.Add(new TableCell(new Paragraph()) { BorderThickness = new Thickness(0) });
-            // --- Podaci o kupcu ---
+
+            dataRow.Cells.Add(new TableCell(new Paragraph())
+            {
+                BorderThickness = new Thickness(0)
+            });
+
             Paragraph kupacPar = new Paragraph
             {
                 TextAlignment = TextAlignment.Left,
@@ -652,6 +682,7 @@ namespace Caupo.ViewModels
                 FontWeight = FontWeights.Medium,
                 Margin = new Thickness(0, 10, 0, 0)
             };
+
             kupacPar.Inlines.Add("KUPAC:\n");
             kupacPar.Inlines.Add(new Run(kupac.Kupac) { FontWeight = FontWeights.Bold });
             kupacPar.Inlines.Add(Environment.NewLine);
@@ -661,17 +692,18 @@ namespace Caupo.ViewModels
 
             dataRow.Cells.Add(new TableCell(kupacPar)
             {
-                BorderThickness = new Thickness(0),
-                //VerticalAlignment = VerticalAlignment.Top
+                BorderThickness = new Thickness(0)
             });
 
-            // Dodaj tabelu u dokument
             doc.Blocks.Add(headerTable);
-
             doc.Blocks.Add(new Paragraph(new Run(" ")) { FontSize = 10 });
 
-            // === INFORMACIJE O FAKTURI ===
+            // ========================================================
+            // INFORMACIJE O FAKTURI
+            // ========================================================
+
             Table infoTable = new Table();
+
             infoTable.Columns.Add(new TableColumn { Width = new GridLength(150) });
             infoTable.Columns.Add(new TableColumn { Width = new GridLength(200) });
             infoTable.Columns.Add(new TableColumn { Width = new GridLength(150) });
@@ -680,7 +712,6 @@ namespace Caupo.ViewModels
             TableRowGroup infoGroup = new TableRowGroup();
             infoTable.RowGroups.Add(infoGroup);
 
-            // Broj fakture i datum izdavanja
             TableRow infoRow1 = new TableRow();
             infoGroup.Rows.Add(infoRow1);
 
@@ -688,9 +719,10 @@ namespace Caupo.ViewModels
             infoRow1.Cells.Add(CreateInfoCell(Regex.Replace(grad, @"\d", ""), TextAlignment.Left, false));
             infoRow1.Cells.Add(CreateInfoCell("Način plaćanja:", TextAlignment.Left, true));
             infoRow1.Cells.Add(CreateInfoCell(nacinPlacanja.ToString(), TextAlignment.Left, false));
-            // Datum valute
+
             TableRow infoRow2 = new TableRow();
             infoGroup.Rows.Add(infoRow2);
+
             infoRow2.Cells.Add(CreateInfoCell("Datum izdavanja:", TextAlignment.Left, true));
             infoRow2.Cells.Add(CreateInfoCell(datumIzdavanja.ToString("dd.MM.yyyy"), TextAlignment.Left, false));
             infoRow2.Cells.Add(CreateInfoCell("Broj fiskalnog računa", TextAlignment.Left, true));
@@ -699,12 +731,17 @@ namespace Caupo.ViewModels
             doc.Blocks.Add(infoTable);
             doc.Blocks.Add(new Paragraph(new Run(" ")) { FontSize = 10 });
 
-            // === TABELA STAVKI ===
-            Table table = new Table();
-            table.CellSpacing = 0;
+            // ========================================================
+            // TABELA STAVKI
+            // ========================================================
+
+            Table table = new Table
+            {
+                CellSpacing = 0
+            };
+
             doc.Blocks.Add(table);
 
-            // Definicija kolona
             table.Columns.Add(new TableColumn { Width = new GridLength(30) });
             table.Columns.Add(new TableColumn { Width = new GridLength(200) });
             table.Columns.Add(new TableColumn { Width = new GridLength(50) });
@@ -713,13 +750,14 @@ namespace Caupo.ViewModels
             table.Columns.Add(new TableColumn { Width = new GridLength(80) });
             table.Columns.Add(new TableColumn { Width = new GridLength(80) });
 
-            // Header red
             TableRowGroup headerGroup = new TableRowGroup();
             table.RowGroups.Add(headerGroup);
+
             TableRow headerRow = new TableRow();
             headerGroup.Rows.Add(headerRow);
 
             string[] kolone = { "", "Artikl", "JM", "Količina", "Cijena", "PDV %", "Iznos" };
+
             foreach (var col in kolone)
             {
                 TableCell cell = new TableCell(new Paragraph(new Run(col)))
@@ -731,13 +769,15 @@ namespace Caupo.ViewModels
                     BorderBrush = Brushes.Gray,
                     BorderThickness = new Thickness(0, 0, 0, 1.5)
                 };
+
                 headerRow.Cells.Add(cell);
             }
 
-            // Podaci stavki
             TableRowGroup bodyGroup = new TableRowGroup();
             table.RowGroups.Add(bodyGroup);
+
             int rednibroj = 1;
+
             foreach (var stavka in stavkeFakture)
             {
                 TableRow row = new TableRow();
@@ -750,25 +790,18 @@ namespace Caupo.ViewModels
                 row.Cells.Add(CreateCell(stavka.Cijena?.ToString("F2"), TextAlignment.Right));
                 row.Cells.Add(CreateCell(stavka.PoreskaStopaPostotak?.ToString("F2"), TextAlignment.Right));
                 row.Cells.Add(CreateCell(stavka.Iznos?.ToString("F2"), TextAlignment.Right));
+
                 rednibroj++;
-                ukupnoZaPlacanje += stavka.Kolicina * stavka.Cijena;
-                decimal? osnovica;
-                if (stavka.PoreskaStopaPostotak == 0)
-                {
-                    osnovica = stavka.Cijena; // Ako je stopa 0%, osnovica = cijena
-                }
-                else
-                {
-                    osnovica = stavka.Cijena / (1 + (stavka.PoreskaStopaPostotak / 100m));
-                }
-                pdvIznos += stavka.Kolicina * (stavka.Cijena - osnovica);
-                ukupanIznos += stavka.Kolicina * osnovica;
             }
 
             doc.Blocks.Add(new Paragraph(new Run(" ")) { FontSize = 10 });
 
-            // === UKUPNI IZNOSI ===
+            // ========================================================
+            // UKUPNI IZNOSI
+            // ========================================================
+
             Table totalTable = new Table();
+
             totalTable.Columns.Add(new TableColumn { Width = new GridLength(300) });
             totalTable.Columns.Add(new TableColumn { Width = new GridLength(150) });
             totalTable.Columns.Add(new TableColumn { Width = new GridLength(150) });
@@ -776,30 +809,33 @@ namespace Caupo.ViewModels
             TableRowGroup totalGroup = new TableRowGroup();
             totalTable.RowGroups.Add(totalGroup);
 
-            // Ukupan iznos
             TableRow totalRow1 = new TableRow();
             totalGroup.Rows.Add(totalRow1);
+
             totalRow1.Cells.Add(CreateTotalCell("", TextAlignment.Right));
             totalRow1.Cells.Add(CreateTotalCell("Iznos bez PDV:", TextAlignment.Center, true));
-            totalRow1.Cells.Add(CreateTotalCell(ukupanIznos.GetValueOrDefault().ToString("F2") + " KM ", TextAlignment.Right));
+            totalRow1.Cells.Add(CreateTotalCell(ukupanIznos.ToString("F2") + " KM ", TextAlignment.Right));
 
-            // PDV
             TableRow totalRow2 = new TableRow();
             totalGroup.Rows.Add(totalRow2);
+
             totalRow2.Cells.Add(CreateTotalCell("", TextAlignment.Right));
             totalRow2.Cells.Add(CreateTotalCell("Ukupno PDV :", TextAlignment.Center, true));
-            totalRow2.Cells.Add(CreateTotalCell(pdvIznos.GetValueOrDefault().ToString("F2") + " KM ", TextAlignment.Right));
+            totalRow2.Cells.Add(CreateTotalCell(pdvIznos.ToString("F2") + " KM ", TextAlignment.Right));
 
-            // Ukupno za plaćanje
             TableRow totalRow3 = new TableRow();
             totalGroup.Rows.Add(totalRow3);
+
             totalRow3.Cells.Add(CreateTotalCell("", TextAlignment.Right));
             totalRow3.Cells.Add(CreateTotalCell("UKUPNO ZA PLAĆANJE:", TextAlignment.Center, true));
-            totalRow3.Cells.Add(CreateTotalCell(ukupnoZaPlacanje.GetValueOrDefault().ToString("F2") + " KM ", TextAlignment.Right, true));
+            totalRow3.Cells.Add(CreateTotalCell(ukupnoZaPlacanje.ToString("F2") + " KM ", TextAlignment.Right, true));
 
             doc.Blocks.Add(totalTable);
 
-            // === FOOTER I POTPISI ===
+            // ========================================================
+            // FOOTER I POTPISI
+            // ========================================================
+
             doc.Blocks.Add(new Paragraph(new Run(" ")) { FontSize = 15 });
 
             Paragraph napomena = new Paragraph
@@ -808,13 +844,14 @@ namespace Caupo.ViewModels
                 FontSize = 10,
                 FontStyle = FontStyles.Italic
             };
+
             napomena.Inlines.Add("Napomena: " + "Faktura je generisana elektronski i vrijedi bez pečata i potpisa.");
             doc.Blocks.Add(napomena);
 
             doc.Blocks.Add(new Paragraph(new Run(" ")) { FontSize = 20 });
 
-            // Potpisi
             Table potpisTable = new Table();
+
             potpisTable.Columns.Add(new TableColumn { Width = new GridLength(350) });
             potpisTable.Columns.Add(new TableColumn { Width = new GridLength(350) });
 
@@ -829,6 +866,7 @@ namespace Caupo.ViewModels
                 TextAlignment = TextAlignment.Center,
                 FontSize = 11
             };
+
             potpisProdavac.Inlines.Add("__________________________\n");
             potpisProdavac.Inlines.Add("Potpis prodavca");
 
@@ -837,6 +875,7 @@ namespace Caupo.ViewModels
                 TextAlignment = TextAlignment.Center,
                 FontSize = 11
             };
+
             potpisKupac.Inlines.Add("__________________________\n");
             potpisKupac.Inlines.Add("Potpis kupca");
 
@@ -845,12 +884,16 @@ namespace Caupo.ViewModels
 
             doc.Blocks.Add(potpisTable);
 
-            // === ŠTAMPA ===
+            // ========================================================
+            // ŠTAMPA
+            // ========================================================
 
             try
             {
                 PrintDialog printDlg = new PrintDialog();
+
                 printDlg.PrintQueue = LocalPrintServer.GetDefaultPrintQueue();
+
                 if (printDlg.ShowDialog() == true)
                 {
                     IDocumentPaginatorSource idpSource = doc;
@@ -859,12 +902,21 @@ namespace Caupo.ViewModels
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Greška pri štampanju: {ex.Message}", "Greška",
-                    MessageBoxButton.OK, MessageBoxImage.Error);
+                var popup = new MyMessageBox
+                {
+                    WindowStartupLocation = WindowStartupLocation.CenterScreen
+                };
+
+                popup.MessageTitle.Text = "GREŠKA";
+                popup.MessageText.Text = $"Greška pri štampanju: {ex.Message}";
+                popup.ShowDialog();
             }
         }
 
-        // Pomoćne metode ostaju iste...
+        // ============================================================
+        // POMOĆNE METODE FAKTURE
+        // ============================================================
+
         private TableCell CreateCell(string text, TextAlignment alignment)
         {
             return new TableCell(new Paragraph(new Run(text)))
@@ -880,10 +932,9 @@ namespace Caupo.ViewModels
         private TableCell CreateInfoCell(string text, TextAlignment alignment, bool isBold)
         {
             Paragraph paragraph = new Paragraph(new Run(text));
+
             if (isBold)
-            {
                 paragraph.FontWeight = FontWeights.Medium;
-            }
 
             return new TableCell(paragraph)
             {
@@ -897,10 +948,9 @@ namespace Caupo.ViewModels
         private TableCell CreateTotalCell(string text, TextAlignment alignment, bool isBold = false)
         {
             Paragraph paragraph = new Paragraph(new Run(text));
+
             if (isBold)
-            {
                 paragraph.FontWeight = FontWeights.Bold;
-            }
 
             return new TableCell(paragraph)
             {
@@ -911,8 +961,8 @@ namespace Caupo.ViewModels
             };
         }
 
-
         public event PropertyChangedEventHandler? PropertyChanged;
+
         protected virtual void OnPropertyChanged([CallerMemberName] string? propertyName = null)
         {
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));

@@ -18,31 +18,25 @@ namespace Caupo.Fiscal.Croatia.Helpers
         }
 
         public Task<IReadOnlyList<CroatiaTaxSummary>> CalculateAsync(
-    IReadOnlyList<RacunStavka> items,
-    CancellationToken cancellationToken = default)
+            IReadOnlyList<RacunStavka> items, CancellationToken cancellationToken = default)
         {
             return CalculateAsync(items, _settings.ConsumptionTaxRate, cancellationToken);
         }
 
         public async Task<IReadOnlyList<CroatiaTaxSummary>> CalculateAsync(
-            IReadOnlyList<RacunStavka> items,
-            decimal pnpRate,
-            CancellationToken cancellationToken = default)
+            IReadOnlyList<RacunStavka> items, decimal pnpRate, CancellationToken cancellationToken = default)
         {
             if (items == null || items.Count == 0)
                 return Array.Empty<CroatiaTaxSummary>();
 
             await using var db = new AppDbContext();
 
-            var taxRates = await db.Set<TblPoreskeStope>()
-                .AsNoTracking()
+            var taxRates = await db.Set<TblPoreskeStope>().AsNoTracking()
                 .ToDictionaryAsync(x => x.IdStope, x => x.Postotak ?? 0m, cancellationToken);
 
-            var totals = new Dictionary<
-                (decimal Rate, bool IsConsumptionTax),
-                (decimal BaseAmount, decimal TaxAmount)>();
+            var totals = new Dictionary<decimal, (decimal Gross, decimal Vat, decimal Pnp, decimal PnpGross, decimal PnpVat)>();
 
-            foreach (RacunStavka item in items)
+            foreach (var item in items)
             {
                 decimal quantity = item.Quantity ?? 0m;
                 decimal unitPrice = item.UnitPrice ?? 0m;
@@ -55,142 +49,94 @@ namespace Caupo.Fiscal.Croatia.Helpers
 
                 decimal vatRate = 0m;
 
-                if (item.PoreskaStopa.HasValue)
-                {
-                    if (!taxRates.TryGetValue(item.PoreskaStopa.Value, out vatRate))
-                        throw new FiscalException($"Poreska stopa ID {item.PoreskaStopa.Value} za stavku '{item.Name}' nije pronađena u bazi.");
-                }
+                if (item.PoreskaStopa.HasValue && !taxRates.TryGetValue(item.PoreskaStopa.Value, out vatRate))
+                    throw new FiscalException($"Poreska stopa ID {item.PoreskaStopa.Value} za stavku '{item.Name}' nije pronađena u bazi.");
 
                 decimal itemPnpRate = item.PorezNaPotrosnju ? pnpRate : 0m;
-                decimal combinedRate = vatRate + itemPnpRate;
 
-                decimal taxPerUnit = combinedRate > 0m
-                    ? Math.Round(unitPrice * (combinedRate / (100m + combinedRate)), 2, MidpointRounding.AwayFromZero)
-                    : 0m;
+                decimal gross = RacunStavka.CalculateTotalAmount(quantity, unitPrice);
+                decimal net = gross * 100m / (100m + vatRate + itemPnpRate);
 
-                decimal basePerUnit = unitPrice - taxPerUnit;
+                decimal vat = net * vatRate / 100m;
+                decimal pnp = net * itemPnpRate / 100m;
 
-                decimal vatPerUnit = combinedRate > 0m
-                    ? Math.Round(taxPerUnit * (vatRate / combinedRate), 2, MidpointRounding.AwayFromZero)
-                    : 0m;
+                totals.TryGetValue(vatRate, out var existing);
 
-                decimal pnpPerUnit = combinedRate > 0m
-                    ? Math.Round(taxPerUnit * (itemPnpRate / combinedRate), 2, MidpointRounding.AwayFromZero)
-                    : 0m;
-
-                Add(totals, vatRate, false, basePerUnit * quantity, vatPerUnit * quantity);
-
-                if (itemPnpRate > 0m)
-                    Add(totals, itemPnpRate, true, basePerUnit * quantity, pnpPerUnit * quantity);
+                totals[vatRate] = (
+                    existing.Gross + gross,
+                    existing.Vat + vat,
+                    existing.Pnp + pnp,
+                    existing.PnpGross + (itemPnpRate > 0m ? gross : 0m),
+                    existing.PnpVat + (itemPnpRate > 0m ? vat : 0m));
             }
 
-            return totals
-                .Where(x => x.Value.BaseAmount != 0m || x.Value.TaxAmount != 0m)
-                .OrderBy(x => x.Key.IsConsumptionTax)
-                .ThenBy(x => x.Key.Rate)
-                .Select(x => new CroatiaTaxSummary
+            var result = new List<CroatiaTaxSummary>();
+
+            decimal totalPnpExact = 0m;
+            decimal totalPnpRounded = 0m;
+            decimal totalPnpBase = 0m;
+
+            foreach (var group in totals.OrderBy(x => x.Key))
+            {
+                decimal vat = RoundFiscal(group.Value.Vat);
+
+                // PNP se zaokružuje na nivou računa, bez gubitka centa između PDV grupa.
+                totalPnpExact += group.Value.Pnp;
+
+                decimal nextPnpRounded = RoundFiscal(totalPnpExact);
+                decimal groupPnp = nextPnpRounded - totalPnpRounded;
+
+                totalPnpRounded = nextPnpRounded;
+                totalPnpBase += group.Value.PnpGross - RoundFiscal(group.Value.PnpVat) - groupPnp;
+
+                decimal baseAmount = group.Value.Gross - vat - groupPnp;
+
+                if (baseAmount != 0m || vat != 0m)
                 {
-                    Rate = x.Key.Rate,
-                    IsConsumptionTax = x.Key.IsConsumptionTax,
-                    BaseAmount = Math.Round(x.Value.BaseAmount, 2, MidpointRounding.AwayFromZero),
-                    TaxAmount = Math.Round(x.Value.TaxAmount, 2, MidpointRounding.AwayFromZero)
-                })
-                .ToList();
+                    result.Add(new CroatiaTaxSummary
+                    {
+                        Rate = group.Key,
+                        IsConsumptionTax = false,
+                        BaseAmount = baseAmount,
+                        TaxAmount = vat
+                    });
+                }
+            }
+
+            if (totalPnpBase != 0m || totalPnpRounded != 0m)
+            {
+                result.Add(new CroatiaTaxSummary
+                {
+                    Rate = pnpRate,
+                    IsConsumptionTax = true,
+                    BaseAmount = totalPnpBase,
+                    TaxAmount = totalPnpRounded
+                });
+            }
+
+            return result;
         }
 
-        public async Task<IReadOnlyList<CroatiaTaxSummary>> CalculateFromStoredItemsAsync(IReadOnlyList<TblRacunStavka> items, decimal pnpRate, CancellationToken cancellationToken = default)
+        public Task<IReadOnlyList<CroatiaTaxSummary>> CalculateFromStoredItemsAsync(
+            IReadOnlyList<TblRacunStavka> items, decimal pnpRate, CancellationToken cancellationToken = default)
         {
             if (items == null || items.Count == 0)
-                return Array.Empty<CroatiaTaxSummary>();
+                return Task.FromResult<IReadOnlyList<CroatiaTaxSummary>>(Array.Empty<CroatiaTaxSummary>());
 
-            await using var db = new AppDbContext();
-
-            var taxRates = await db.Set<TblPoreskeStope>()
-                .AsNoTracking()
-                .ToDictionaryAsync(x => x.IdStope, x => x.Postotak ?? 0m, cancellationToken);
-
-            var totals = new Dictionary<(decimal Rate, bool IsConsumptionTax), (decimal BaseAmount, decimal TaxAmount)>();
-
-            foreach (var item in items)
+            var receiptItems = items.Select(x => new RacunStavka
             {
-                decimal quantity = item.Kolicina ?? 0m;
-                decimal unitPrice = item.Cijena ?? 0m;
+                Name = x.Artikl,
+                Quantity = x.Kolicina,
+                UnitPrice = x.Cijena,
+                PoreskaStopa = x.PoreskaStopa,
+                PorezNaPotrosnju = x.PorezNaPotrosnju
+            }).ToList();
 
-                if (quantity <= 0m)
-                    throw new FiscalException($"Neispravna količina za stavku '{item.Artikl}'.");
-
-                if (unitPrice < 0m)
-                    throw new FiscalException($"Neispravna cijena za stavku '{item.Artikl}'.");
-
-                decimal vatRate = 0m;
-
-                if (item.PoreskaStopa.HasValue)
-                {
-                    if (!taxRates.TryGetValue(item.PoreskaStopa.Value, out vatRate))
-                        throw new FiscalException($"Poreska stopa ID {item.PoreskaStopa.Value} za stavku '{item.Artikl}' nije pronađena u bazi.");
-                }
-
-                decimal itemPnpRate = item.PorezNaPotrosnju ? pnpRate : 0m;
-                decimal combinedRate = vatRate + itemPnpRate;
-
-                decimal taxPerUnit = combinedRate > 0m
-                    ? Math.Round(unitPrice * (combinedRate / (100m + combinedRate)), 2, MidpointRounding.AwayFromZero)
-                    : 0m;
-
-                decimal basePerUnit = unitPrice - taxPerUnit;
-
-                decimal vatPerUnit = combinedRate > 0m
-                    ? Math.Round(taxPerUnit * (vatRate / combinedRate), 2, MidpointRounding.AwayFromZero)
-                    : 0m;
-
-                decimal pnpPerUnit = combinedRate > 0m
-                    ? Math.Round(taxPerUnit * (itemPnpRate / combinedRate), 2, MidpointRounding.AwayFromZero)
-                    : 0m;
-
-                Add(totals, vatRate, false, basePerUnit * quantity, vatPerUnit * quantity);
-
-                if (itemPnpRate > 0m)
-                    Add(totals, itemPnpRate, true, basePerUnit * quantity, pnpPerUnit * quantity);
-            }
-
-            return totals
-                .Where(x => x.Value.BaseAmount != 0m || x.Value.TaxAmount != 0m)
-                .OrderBy(x => x.Key.IsConsumptionTax)
-                .ThenBy(x => x.Key.Rate)
-                .Select(x => new CroatiaTaxSummary
-                {
-                    Rate = x.Key.Rate,
-                    IsConsumptionTax = x.Key.IsConsumptionTax,
-                    BaseAmount = Math.Round(x.Value.BaseAmount, 2, MidpointRounding.AwayFromZero),
-                    TaxAmount = Math.Round(x.Value.TaxAmount, 2, MidpointRounding.AwayFromZero)
-                })
-                .ToList();
+            return CalculateAsync(receiptItems, pnpRate, cancellationToken);
         }
 
-        private static void Add(
-            IDictionary<
-                (decimal Rate, bool IsConsumptionTax),
-                (decimal BaseAmount, decimal TaxAmount)> totals,
-            decimal rate,
-            bool isConsumptionTax,
-            decimal baseAmount,
-            decimal taxAmount)
-        {
-            var key = (rate, isConsumptionTax);
-
-            if (totals.TryGetValue(key, out var existing))
-            {
-                totals[key] =
-                (
-                    existing.BaseAmount + baseAmount,
-                    existing.TaxAmount + taxAmount
-                );
-            }
-            else
-            {
-                totals[key] = (baseAmount, taxAmount);
-            }
-        }
+        private static decimal RoundFiscal(decimal amount) =>
+            Math.Round(amount, 2, MidpointRounding.AwayFromZero);
 
         public static MAES.Fiskal.PorezType ToMaesTax(CroatiaTaxSummary tax)
         {

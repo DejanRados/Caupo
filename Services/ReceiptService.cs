@@ -63,7 +63,7 @@ namespace Caupo.Services
                     IdentificationNumber = radnik.IB
                 },
                 PaymentType = paymentType,
-                TotalAmount = Math.Round(stavke.Sum(x => x.TotalAmount ?? 0m), 2, MidpointRounding.AwayFromZero),
+                TotalAmount = stavke.Sum(x => x.TotalAmount ?? 0m),
                 InvoiceType = "Normal",
                 TransactionType = "Sale"
             };

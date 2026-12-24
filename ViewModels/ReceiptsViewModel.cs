@@ -356,8 +356,7 @@ namespace Caupo.ViewModels
             {
                 await using var db = new AppDbContext();
 
-                var items = await db.RacunStavka
-                    .AsNoTracking()
+                var items = await db.RacunStavka.AsNoTracking()
                     .Where(x => x.BrojRacuna == selectedReceipt.BrojRacuna)
                     .OrderBy(x => x.IdStavke)
                     .ToListAsync();
@@ -368,7 +367,7 @@ namespace Caupo.ViewModels
                 {
                     ReceiptItems.Add(item);
 
-                    total += item.Iznos ?? ((item.Kolicina ?? 0m) * (item.Cijena ?? 0m));
+                    total += item.Iznos ?? 0m;
 
                     StavkeRacuna.Add(new RacunStavka
                     {

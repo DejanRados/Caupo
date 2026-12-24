@@ -1144,7 +1144,7 @@ namespace Caupo.Data
                 get
                 {
                     if (Cijena.HasValue && Kolicina.HasValue)
-                        return Cijena.Value * Kolicina.Value;
+                        return Caupo.Models.RacunStavka.CalculateTotalAmount(Kolicina.Value, Cijena.Value);
 
                     return null;
                 }
