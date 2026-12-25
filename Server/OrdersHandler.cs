@@ -5,12 +5,16 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
+using System.Diagnostics;
 
 namespace Caupo.Server
 {
     public sealed class OrdersHandler
     {
         private readonly LoginHandler _loginHandler;
+        private static readonly object OrderRequestsLock = new();
 
         public OrdersHandler(LoginHandler loginHandler)
         {
@@ -24,6 +28,7 @@ namespace Caupo.Server
             app.MapGet("/api/v1/konobari", GetWaitersAsync);
             app.MapGet("/api/v1/narudzbe/{sala}/{idStola:int}", GetOrderAsync);
             app.MapPost("/api/v1/narudzbe/dodaj", AddOrderAsync);
+            app.MapGet("/api/v1/narudzbe/status/{requestId:guid}", GetOrderStatusAsync);
             app.MapPost("/api/v1/narudzbe/prebaci", MoveOrderAsync);
             app.MapPost("/api/v1/narudzbe/spoji", MergeOrdersAsync).RequireRateLimiting("login");
             app.MapPost("/api/v1/narudzbe/promijeni-konobara", ChangeWaiterAsync).RequireRateLimiting("login");
@@ -106,7 +111,7 @@ namespace Caupo.Server
         }
 
         // =====================================================
-        // SPREMANJE NOVE NARUDŽBE ILI TURE
+        // PRIJEM ZAHTJEVA ZA NARUDŽBU
         // =====================================================
 
         private async Task<IResult> AddOrderAsync(AddOrderRequest request, HttpContext context, CancellationToken cancellationToken)
@@ -114,6 +119,85 @@ namespace Caupo.Server
             if (!_loginHandler.TryGetWorkerId(context, out int idRadnika))
                 return Results.Unauthorized();
 
+            if (request.RequestId == Guid.Empty)
+                return Results.BadRequest(new { message = "Nedostaje identifikator zahtjeva za narudžbu." });
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var cache = context.RequestServices.GetRequiredService<IMemoryCache>();
+            string key = OrderRequestKey(context, request.RequestId);
+            TaskCompletionSource<IResult>? completion = null;
+            Task<IResult> resultTask;
+
+            lock (OrderRequestsLock)
+            {
+                if (cache.TryGetValue(key, out Task<IResult>? previous) && previous != null)
+                    resultTask = previous;
+                else
+                {
+                    completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                    resultTask = completion.Task;
+                    cache.Set(key, resultTask, TimeSpan.FromHours(12));
+                }
+            }
+
+            if (completion == null)
+            {
+                Debug.WriteLine($"[HTTP ORDER] Ponovljen zahtjev {request.RequestId:N}. Vraćam prethodni rezultat.");
+                return await resultTask.WaitAsync(cancellationToken);
+            }
+
+            IResult result;
+
+            try
+            {
+                Debug.WriteLine($"[HTTP ORDER] Obrada zahtjeva {request.RequestId:N}.");
+                result = await ProcessOrderAsync(request, idRadnika, CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                AuditLogService.WriteTechnical("[HTTP ORDER] Obrada narudžbe nije potvrđena.", ex);
+                result = UnknownOrderResult();
+            }
+
+            completion.TrySetResult(result);
+            return result;
+        }
+
+        // =====================================================
+        // PROVJERA STATUSA NARUDŽBE
+        // =====================================================
+
+        private async Task<IResult> GetOrderStatusAsync(Guid requestId, HttpContext context, CancellationToken cancellationToken)
+        {
+            if (!_loginHandler.TryGetWorkerId(context, out _))
+                return Results.Unauthorized();
+
+            var cache = context.RequestServices.GetRequiredService<IMemoryCache>();
+            string key = OrderRequestKey(context, requestId);
+
+            if (!cache.TryGetValue(key, out Task<IResult>? result) || result == null)
+                return Results.NotFound(new { notReceived = true });
+
+            Debug.WriteLine($"[HTTP ORDER] Provjera statusa {requestId:N}.");
+            return await result.WaitAsync(cancellationToken);
+        }
+
+        private static string OrderRequestKey(HttpContext context, Guid requestId) =>
+            $"order-result:{LoginHandler.GetToken(context)}:{requestId:N}";
+
+        private static IResult UnknownOrderResult() => Results.Json(new
+        {
+            unknown = true,
+            message = "Spremanje narudžbe nije potvrđeno. Provjerite stanje stola na glavnoj kasi."
+        }, statusCode: StatusCodes.Status500InternalServerError);
+
+        // =====================================================
+        // SPREMANJE NOVE NARUDŽBE ILI TURE
+        // =====================================================
+
+        private async Task<IResult> ProcessOrderAsync(AddOrderRequest request, int idRadnika, CancellationToken cancellationToken)
+        {
             if (string.IsNullOrWhiteSpace(request.Sala))
                 return Results.BadRequest(new { message = "Nije odabrana sala." });
 
@@ -193,11 +277,7 @@ namespace Caupo.Server
             catch (Exception ex)
             {
                 AuditLogService.WriteTechnical("[HTTP ORDER] Greška pri spremanju narudžbe.", ex);
-
-                return Results.Json(new
-                {
-                    message = "Spremanje narudžbe nije potvrđeno. Provjerite stanje stola prije ponovnog slanja."
-                }, statusCode: StatusCodes.Status500InternalServerError);
+                return UnknownOrderResult();
             }
 
             if (!tura.HasValue)
@@ -335,7 +415,7 @@ namespace Caupo.Server
         // REQUEST MODELI
         // =====================================================
 
-        public sealed record AddOrderRequest(string? Sala, int IdStola, OrderItemRequest[]? Stavke);
+        public sealed record AddOrderRequest(Guid RequestId, string? Sala, int IdStola, OrderItemRequest[]? Stavke);
 
         public sealed record OrderItemRequest(int IdArtikla, decimal Quantity, string? Note);
 
