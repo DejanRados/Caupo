@@ -438,7 +438,7 @@ namespace Caupo.ViewModels
                 if (!IsFiscalized)
                     return FiscalResult.Failed("Račun nije fiskalizovan.");
 
-                if (StavkeRacuna.Count == 0)
+                if (!IsSerbia && StavkeRacuna.Count == 0)
                     return FiscalResult.Failed("Odabrani račun nema stavki.");
 
                 if (IsCroatia)
@@ -449,7 +449,7 @@ namespace Caupo.ViewModels
                     if (!UsesExternalPrinter)
                         return FiscalResult.Failed("Ponovni ispis nije dostupan kada L-PFR štampa fiskalni račun. Koristite fiskalnu kopiju računa.");
 
-                    if (string.Equals(SelectedReceipt?.Reklamiran, "DA", StringComparison.OrdinalIgnoreCase) &&
+                    if (string.Equals(SelectedReceipt.Reklamiran, "DA", StringComparison.OrdinalIgnoreCase) &&
                         !string.IsNullOrWhiteSpace(SelectedReceipt.BrojRefundRacuna))
                     {
                         var popup = new YesNoPopup
@@ -524,11 +524,15 @@ namespace Caupo.ViewModels
             bool isStorno = string.Equals(SelectedReceipt.TipRacuna, "Storno", StringComparison.OrdinalIgnoreCase);
 
             FiscalPaymentType paymentType = MapPaymentType(SelectedReceipt.NacinPlacanja);
+            FiscalBuyer? buyer = FiscalBuyer.FromReceipt(SelectedReceipt);
+
             Debug.WriteLine($"[HR REPRINT DEBUG] Broj={SelectedReceipt.BrojRacunaHr}, Tip={SelectedReceipt.TipRacuna}, DB Iznos={SelectedReceipt.Iznos}, IznosRacuna={IznosRacuna}");
             Debug.WriteLine($"[HR REPRINT DEBUG] Stavke={StavkeRacuna.Count}, SumaStavki={StavkeRacuna.Sum(x => (x.Quantity ?? 0m) * (x.UnitPrice ?? 0m))}");
+
             FiscalRequest request = new FiscalRequest
             {
                 Items = StavkeRacuna.ToList(),
+                Buyer = buyer,
                 Cashier = new FiscalCashier
                 {
                     Name = SelectedReceipt.RadnikName ?? SelectedReceipt.Radnik ?? string.Empty
@@ -583,7 +587,8 @@ namespace Caupo.ViewModels
                 ReceiptNumberHr = SelectedReceipt.BrojRacunaHr,
                 IssueDateTime = SelectedReceipt.Datum,
                 Taxes = taxes,
-                TotalAmount = SelectedReceipt.Iznos ?? IznosRacuna ?? 0m
+                TotalAmount = SelectedReceipt.Iznos ?? IznosRacuna ?? 0m,
+                Buyer = buyer
             };
 
             var fiscalization = new CroatiaFiscalizationResponse
@@ -601,8 +606,7 @@ namespace Caupo.ViewModels
             {
                 await using var db = new AppDbContext();
 
-                var original = await db.Racuni
-                    .AsNoTracking()
+                var original = await db.Racuni.AsNoTracking()
                     .FirstOrDefaultAsync(x => x.BrojRefundRacuna == SelectedReceipt.BrojRacunaHr);
 
                 if (original == null)
@@ -646,73 +650,28 @@ namespace Caupo.ViewModels
 
         private async Task<FiscalResult> PonovoStampajSrbijaAsync()
         {
-            if (SelectedReceipt == null)
+            var receipt = SelectedReceipt;
+
+            if (receipt == null)
                 return FiscalResult.Failed("Nije odabran račun.");
 
             if (!UsesExternalPrinter)
                 return FiscalResult.Failed("Ponovni ispis nije dostupan kada L-PFR štampa fiskalni račun. Koristite fiskalnu kopiju računa.");
 
-            if (SelectedReceipt.DatumFiskalnogDokumenta == null)
-                return FiscalResult.Failed("Odabrani račun nema spremljen datum fiskalnog dokumenta.");
+            if (string.IsNullOrWhiteSpace(receipt.FiskalniJournal))
+                return FiscalResult.Failed("Originalni sadržaj računa nije sačuvan. Koristite fiskalnu kopiju računa.");
 
-            if (string.IsNullOrWhiteSpace(SelectedReceipt.BrojFiskalnogRacuna))
-                return FiscalResult.Failed("Odabrani račun nema spremljen PFR broj računa.");
-
-            if (string.IsNullOrWhiteSpace(SelectedReceipt.BrojacFiskalnogRacuna))
-                return FiscalResult.Failed("Odabrani račun nema spremljen brojač fiskalnog računa.");
-
-            if (string.IsNullOrWhiteSpace(SelectedReceipt.FiskalniVerificationUrl))
+            if (string.IsNullOrWhiteSpace(receipt.FiskalniVerificationUrl))
                 return FiscalResult.Failed("Odabrani račun nema spremljen Verification URL.");
-
-            await using var db = new AppDbContext();
-
-            var poreskeStope = await db.PoreskeStope
-                .AsNoTracking()
-                .ToListAsync();
-
-            var reprintItems = new List<SerbiaReceiptReprintItem>();
-
-            foreach (var item in StavkeRacuna)
-            {
-                var poreskaStopa = poreskeStope.FirstOrDefault(x => x.IdStope == item.PoreskaStopa);
-
-                if (poreskaStopa == null)
-                    return FiscalResult.Failed($"Poreska stopa za artikal '{item.Naziv ?? item.Name}' nije pronađena.");
-
-                reprintItems.Add(new SerbiaReceiptReprintItem
-                {
-                    Name = item.Naziv ?? item.Name ?? string.Empty,
-                    Quantity = item.Quantity ?? 0m,
-                    UnitPrice = item.UnitPrice ?? 0m,
-                    TaxLabel = poreskaStopa.Oznaka ?? string.Empty,
-                    TaxName = poreskaStopa.Opis ?? string.Empty,
-                    TaxRate = poreskaStopa.Postotak ?? 0m
-                });
-            }
-
-            var data = new SerbiaReceiptReprintData
-            {
-                LocalReceiptNumber = SelectedReceipt.BrojRacuna,
-                EsirDateTime = SelectedReceipt.DatumFiskalnogDokumenta.Value,
-                PfrDateTime = SelectedReceipt.Datum,
-                FiscalNumber = SelectedReceipt.BrojFiskalnogRacuna,
-                InvoiceCounter = SelectedReceipt.BrojacFiskalnogRacuna,
-                VerificationUrl = SelectedReceipt.FiskalniVerificationUrl,
-                Cashier = SelectedReceipt.RadnikName ?? SelectedReceipt.Radnik ?? string.Empty,
-                PaymentType = MapPaymentType(SelectedReceipt.NacinPlacanja),
-                TotalAmount = SelectedReceipt.Iznos ?? IznosRacuna ?? 0m,
-                Items = reprintItems
-            };
 
             var printer = new SerbiaReceiptPrinter();
 
-            bool printed = await printer.ReprintAsync(data);
+            bool printed = await printer.ReprintAsync(receipt.FiskalniJournal, receipt.FiskalniVerificationUrl);
 
             if (!printed)
-                return FiscalResult.Failed("Ponovna štampa srpskog fiskalnog računa nije uspjela.");
+                return FiscalResult.Failed("Ponovna štampa fiskalnog računa nije uspjela.");
 
-            Debug.WriteLine(
-                $"[SR REPRINT] Račun {SelectedReceipt.BrojRacuna}, PFR={SelectedReceipt.BrojFiskalnogRacuna} uspješno ponovo isprintan.");
+            Debug.WriteLine($"[SR REPRINT] Račun {receipt.BrojRacuna}, PFR={receipt.BrojFiskalnogRacuna} uspješno ponovo isprintan.");
 
             return new FiscalResult
             {
@@ -721,87 +680,43 @@ namespace Caupo.ViewModels
                 FiscalizationStatus = FiscalizationStatus.Fiscalized,
                 SavedToDatabase = true,
                 Printed = true,
-                LocalReceiptNumber = SelectedReceipt.BrojRacuna,
-                ReceiptNumber = SelectedReceipt.BrojFiskalnogRacuna,
-                FiscalNumber = SelectedReceipt.BrojFiskalnogRacuna,
-                FiscalDateTime = SelectedReceipt.Datum
+                LocalReceiptNumber = receipt.BrojRacuna,
+                ReceiptNumber = receipt.BrojFiskalnogRacuna,
+                FiscalNumber = receipt.BrojFiskalnogRacuna,
+                FiscalDateTime = receipt.Datum
             };
         }
 
         private async Task<FiscalResult> PonovoStampajSrbijaRefundAsync()
         {
-            if (SelectedReceipt == null)
+            var receipt = SelectedReceipt;
+
+            if (receipt == null)
                 return FiscalResult.Failed("Nije odabran račun.");
 
             if (!UsesExternalPrinter)
-                return FiscalResult.Failed("Ponovni ispis nije dostupan kada L-PFR štampa fiskalni račun. Koristite fiskalnu kopiju računa.");
+                return FiscalResult.Failed("Ponovni ispis nije dostupan kada L-PFR štampa fiskalni račun.");
 
-            if (string.IsNullOrWhiteSpace(SelectedReceipt.BrojRefundRacuna))
+            if (string.IsNullOrWhiteSpace(receipt.BrojRefundRacuna))
                 return FiscalResult.Failed("Odabrani račun nema spremljen PFR broj refund računa.");
 
-            if (string.IsNullOrWhiteSpace(SelectedReceipt.BrojRacunaHr))
-                return FiscalResult.Failed("Odabrani račun nema spremljen brojač refund računa.");
-
-            if (!SelectedReceipt.DatumRefundRacuna.HasValue)
+            if (!receipt.DatumRefundRacuna.HasValue)
                 return FiscalResult.Failed("Odabrani račun nema spremljen datum refund računa.");
 
-            if (string.IsNullOrWhiteSpace(SelectedReceipt.Jir))
+            if (string.IsNullOrWhiteSpace(receipt.RefundJournal))
+                return FiscalResult.Failed("Originalni sadržaj refund računa nije sačuvan.");
+
+            if (string.IsNullOrWhiteSpace(receipt.Jir))
                 return FiscalResult.Failed("Odabrani račun nema spremljen Verification URL refund računa.");
-
-            if (string.IsNullOrWhiteSpace(SelectedReceipt.BrojFiskalnogRacuna))
-                return FiscalResult.Failed("Odabrani račun nema spremljen PFR broj originalnog računa.");
-
-            await using var db = new AppDbContext();
-
-            var poreskeStope = await db.PoreskeStope
-                .AsNoTracking()
-                .ToListAsync();
-
-            var reprintItems = new List<SerbiaReceiptReprintItem>();
-
-            foreach (var item in StavkeRacuna)
-            {
-                var poreskaStopa = poreskeStope.FirstOrDefault(x => x.IdStope == item.PoreskaStopa);
-
-                if (poreskaStopa == null)
-                    return FiscalResult.Failed($"Poreska stopa za artikal '{item.Naziv ?? item.Name}' nije pronađena.");
-
-                reprintItems.Add(new SerbiaReceiptReprintItem
-                {
-                    Name = item.Naziv ?? item.Name ?? string.Empty,
-                    Quantity = item.Quantity ?? 0m,
-                    UnitPrice = item.UnitPrice ?? 0m,
-                    TaxLabel = poreskaStopa.Oznaka ?? string.Empty,
-                    TaxName = poreskaStopa.Opis ?? string.Empty,
-                    TaxRate = poreskaStopa.Postotak ?? 0m
-                });
-            }
-
-            var data = new SerbiaReceiptReprintData
-            {
-                LocalReceiptNumber = SelectedReceipt.BrojRacuna,
-                EsirDateTime = SelectedReceipt.DatumFiskalnogDokumenta ?? SelectedReceipt.Datum,
-                PfrDateTime = SelectedReceipt.DatumRefundRacuna.Value,
-                FiscalNumber = SelectedReceipt.BrojRefundRacuna,
-                InvoiceCounter = SelectedReceipt.BrojRacunaHr,
-                VerificationUrl = SelectedReceipt.Jir,
-                Cashier = SelectedReceipt.RadnikName ?? SelectedReceipt.Radnik ?? string.Empty,
-                PaymentType = MapPaymentType(SelectedReceipt.NacinPlacanja),
-                TotalAmount = SelectedReceipt.Iznos ?? IznosRacuna ?? 0m,
-                Items = reprintItems,
-                IsRefund = true,
-                ReferentDocumentNumber = SelectedReceipt.BrojFiskalnogRacuna,
-                ReferentDocumentDateTime = SelectedReceipt.Datum
-            };
 
             var printer = new SerbiaReceiptPrinter();
 
-            bool printed = await printer.ReprintAsync(data);
+            bool printed = await printer.ReprintAsync(receipt.RefundJournal, receipt.Jir);
 
             if (!printed)
-                return FiscalResult.Failed("Ponovna štampa srpskog refund računa nije uspjela.");
+                return FiscalResult.Failed("Ponovna štampa refund računa nije uspjela.");
 
-            Debug.WriteLine($"[SR REFUND REPRINT] Račun {SelectedReceipt.BrojRacuna}, PFR refund={SelectedReceipt.BrojRefundRacuna} uspješno ponovo isprintan.");
+            Debug.WriteLine($"[SR REFUND REPRINT] Račun {receipt.BrojRacuna}, PFR refund={receipt.BrojRefundRacuna} uspješno ponovo isprintan.");
 
             return new FiscalResult
             {
@@ -810,10 +725,10 @@ namespace Caupo.ViewModels
                 FiscalizationStatus = FiscalizationStatus.Fiscalized,
                 SavedToDatabase = true,
                 Printed = true,
-                LocalReceiptNumber = SelectedReceipt.BrojRacuna,
-                ReceiptNumber = SelectedReceipt.BrojRefundRacuna,
-                FiscalNumber = SelectedReceipt.BrojRefundRacuna,
-                FiscalDateTime = SelectedReceipt.DatumRefundRacuna.Value
+                LocalReceiptNumber = receipt.BrojRacuna,
+                ReceiptNumber = receipt.BrojRefundRacuna,
+                FiscalNumber = receipt.BrojRefundRacuna,
+                FiscalDateTime = receipt.DatumRefundRacuna.Value
             };
         }
 
@@ -1324,34 +1239,40 @@ namespace Caupo.ViewModels
                 if (SelectedReceipt == null)
                     return FiscalResult.Failed("Nije odabran račun.");
 
-                TblKupci? kupac = null;
-
-                if (!string.IsNullOrWhiteSpace(SelectedReceipt.Kupac) &&
-                    !string.Equals(SelectedReceipt.Kupac, "Gradjani", StringComparison.OrdinalIgnoreCase))
+                bool isBusinessBuyer = !new FiscalBuyer
                 {
+                    Name = SelectedReceipt.Kupac
+                }.IsCitizen;
+
+                FiscalBuyer? fiscalBuyer = FiscalBuyer.FromReceipt(SelectedReceipt);
+
+                if (isBusinessBuyer && fiscalBuyer == null)
+                {
+                    if (IsSerbia)
+                        return FiscalResult.Failed("Na originalnom računu nije spremljena fiskalna identifikacija kupca.");
+
                     await using var db = new AppDbContext();
 
-                    string nazivKupca = SelectedReceipt.Kupac;
+                    string nazivKupca = SelectedReceipt.Kupac!;
 
-                    kupac = await db.Kupci
-                        .AsNoTracking()
+                    var kupac = await db.Kupci.AsNoTracking()
                         .FirstOrDefaultAsync(x => x.Kupac == nazivKupca);
-                }
 
-                FiscalBuyer? fiscalBuyer = null;
-
-                if (kupac != null)
-                {
-                    fiscalBuyer = new FiscalBuyer
+                    if (kupac != null)
                     {
-                        Name = kupac.Kupac,
-                        TaxId = kupac.JIB,
-                        Address = kupac.Adresa,
-                        City = kupac.Mjesto
-                    };
+                        fiscalBuyer = new FiscalBuyer
+                        {
+                            Name = kupac.Kupac,
+                            TaxId = kupac.JIB,
+                            VatId = kupac.PDV,
+                            Address = kupac.Adresa,
+                            City = kupac.Mjesto,
+                            Jbkjs = kupac.JBKJS
+                        };
+                    }
                 }
 
-                FiscalRequest request = new FiscalRequest
+                var request = new FiscalRequest
                 {
                     Items = StavkeRacuna.ToList(),
                     Buyer = fiscalBuyer,
@@ -1373,8 +1294,7 @@ namespace Caupo.ViewModels
 
                 FiscalResult result = await fiscalService.IzdajRacunAsync(request);
 
-                Debug.WriteLine(
-                    $"[RECEIPTS FISCAL] InvoiceType={invoiceType}, TransactionType={transactionType}, Success={result.Success}, Fiscalized={result.Fiscalized}, Saved={result.SavedToDatabase}, Printed={result.Printed}, FiscalNumber={result.FiscalNumber}");
+                Debug.WriteLine($"[RECEIPTS FISCAL] InvoiceType={invoiceType}, TransactionType={transactionType}, Success={result.Success}, Fiscalized={result.Fiscalized}, Saved={result.SavedToDatabase}, Printed={result.Printed}, FiscalNumber={result.FiscalNumber}");
 
                 return result;
             }

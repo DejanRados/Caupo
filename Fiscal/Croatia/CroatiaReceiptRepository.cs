@@ -17,15 +17,15 @@ namespace Caupo.Fiscal.Croatia
             return (max ?? 0) + 1;
         }
 
-        public async Task<int> SaveAsync(FiscalRequest request, CroatiaBuiltInvoice builtInvoice, CroatiaFiscalizationResponse fiscalization, CancellationToken cancellationToken = default)
+        public async Task<int> SaveAsync(FiscalRequest request, CroatiaBuiltInvoice builtInvoice,
+            CroatiaFiscalizationResponse fiscalization, CancellationToken cancellationToken = default)
         {
             await using var db = new AppDbContext();
             await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
             try
             {
-                string buyerName = request.Buyer == null || request.Buyer.IsCitizen ? "Gradjani" : request.Buyer.Name ?? "Gradjani";
-                
+                FiscalBuyer? buyer = builtInvoice.Buyer;
 
                 decimal pnpRate = builtInvoice.Taxes
                     .Where(x => x.IsConsumptionTax)
@@ -34,7 +34,11 @@ namespace Caupo.Fiscal.Croatia
 
                 var receipt = new TblRacuni
                 {
-                    Kupac = buyerName,
+                    Kupac = buyer?.Name ?? "Gradjani",
+                    KupacId = buyer?.TaxId,
+                    KupacPDV = buyer?.VatId,
+                    KupacAdresa = buyer?.Address,
+                    KupacMjesto = buyer?.City,
                     Datum = builtInvoice.IssueDateTime,
                     DatumFiskalnogDokumenta = null,
                     NacinPlacanja = (int)request.PaymentType,
@@ -86,12 +90,9 @@ namespace Caupo.Fiscal.Croatia
         }
 
         public async Task<int> SaveStornoAsync(
-    TblRacuni originalReceipt,
-    IReadOnlyList<TblRacunStavka> originalItems,
-    CroatiaBuiltInvoice builtInvoice,
-    CroatiaFiscalizationResponse fiscalization,
-    int workerId,
-    CancellationToken cancellationToken = default)
+            TblRacuni originalReceipt, IReadOnlyList<TblRacunStavka> originalItems,
+            CroatiaBuiltInvoice builtInvoice, CroatiaFiscalizationResponse fiscalization,
+            int workerId, CancellationToken cancellationToken = default)
         {
             await using var db = new AppDbContext();
             await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
@@ -112,10 +113,16 @@ namespace Caupo.Fiscal.Croatia
                     .Select(x => x.Rate)
                     .FirstOrDefault();
 
+                FiscalBuyer? buyer = builtInvoice.Buyer;
+
                 var stornoReceipt = new TblRacuni
                 {
                     BrojRacuna = builtInvoice.LocalReceiptNumber,
-                    Kupac = original.Kupac,
+                    Kupac = buyer?.Name ?? original.Kupac,
+                    KupacId = buyer?.TaxId,
+                    KupacPDV = buyer?.VatId,
+                    KupacAdresa = buyer?.Address,
+                    KupacMjesto = buyer?.City,
                     Datum = builtInvoice.IssueDateTime,
                     DatumFiskalnogDokumenta = null,
                     NacinPlacanja = original.NacinPlacanja,
@@ -170,12 +177,12 @@ namespace Caupo.Fiscal.Croatia
                 throw;
             }
         }
+
         public async Task<List<TblRacuni>> GetNotFiscalizedAsync(CancellationToken cancellationToken = default)
         {
             await using var db = new AppDbContext();
 
-            return await db.Racuni
-                .AsNoTracking()
+            return await db.Racuni.AsNoTracking()
                 .Where(x => x.Fiskalizovan == FiscalizationStatus.NotFiscalized.ToString())
                 .OrderBy(x => x.Datum)
                 .ToListAsync(cancellationToken);
@@ -231,25 +238,19 @@ namespace Caupo.Fiscal.Croatia
             await db.SaveChangesAsync(cancellationToken);
         }
 
-        public async Task<(TblRacuni Receipt, List<TblRacunStavka> Items)> GetForStornoAsync( int localReceiptNumber, CancellationToken cancellationToken = default)
+        public async Task<(TblRacuni Receipt, List<TblRacunStavka> Items)> GetForStornoAsync(
+            int localReceiptNumber, CancellationToken cancellationToken = default)
         {
             await using var db = new AppDbContext();
 
-            var receipt = await db.Racuni
-                .AsNoTracking()
+            var receipt = await db.Racuni.AsNoTracking()
                 .FirstOrDefaultAsync(x => x.BrojRacuna == localReceiptNumber, cancellationToken);
 
             if (receipt == null)
                 throw new FiscalException($"Račun {localReceiptNumber} nije pronađen.");
 
-            if (!string.Equals(
-                    receipt.Fiskalizovan,
-                    FiscalizationStatus.Fiscalized.ToString(),
-                    StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(
-                    receipt.Fiskalizovan,
-                    "DA",
-                    StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(receipt.Fiskalizovan, FiscalizationStatus.Fiscalized.ToString(), StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(receipt.Fiskalizovan, "DA", StringComparison.OrdinalIgnoreCase))
             {
                 throw new FiscalException("Stornirati je moguće samo fiskalizovan račun.");
             }
@@ -266,8 +267,7 @@ namespace Caupo.Fiscal.Croatia
             if (string.IsNullOrWhiteSpace(receipt.Zki))
                 throw new FiscalException($"Račun {receipt.BrojRacunaHr} nema spremljen ZKI.");
 
-            var items = await db.RacunStavka
-                .AsNoTracking()
+            var items = await db.RacunStavka.AsNoTracking()
                 .Where(x => x.BrojRacuna == localReceiptNumber)
                 .OrderBy(x => x.IdStavke)
                 .ToListAsync(cancellationToken);
@@ -278,12 +278,12 @@ namespace Caupo.Fiscal.Croatia
             return (receipt, items);
         }
 
-        public async Task<(TblRacuni Receipt, List<TblRacunStavka> Items)> GetForSubsequentFiscalizationAsync(int localReceiptNumber, CancellationToken cancellationToken = default)
+        public async Task<(TblRacuni Receipt, List<TblRacunStavka> Items)> GetForSubsequentFiscalizationAsync(
+            int localReceiptNumber, CancellationToken cancellationToken = default)
         {
             await using var db = new AppDbContext();
 
-            var receipt = await db.Racuni
-                .AsNoTracking()
+            var receipt = await db.Racuni.AsNoTracking()
                 .FirstOrDefaultAsync(x => x.BrojRacuna == localReceiptNumber, cancellationToken);
 
             if (receipt == null)
@@ -301,13 +301,12 @@ namespace Caupo.Fiscal.Croatia
             if (string.IsNullOrWhiteSpace(receipt.Radnik))
                 throw new FiscalException($"Račun {localReceiptNumber} nema spremljenog radnika.");
 
-            var items = await db.RacunStavka
-                .AsNoTracking()
+            var items = await db.RacunStavka.AsNoTracking()
                 .Where(x => x.BrojRacuna == localReceiptNumber)
                 .ToListAsync(cancellationToken);
 
             if (items.Count == 0)
-                throw new FiscalException($"Račun {localReceiptNumber} nema spremljenih stavki.");
+                throw new FiscalException($"Račun {receipt.BrojRacunaHr} nema spremljenih stavki.");
 
             return (receipt, items);
         }

@@ -14,10 +14,6 @@
 
     <UserControl.Resources>
 
-        <!-- ===================================================== -->
-        <!-- RECEIPTS - ZAJEDNIČKI STILOVI                         -->
-        <!-- ===================================================== -->
-
         <Style x:Key="ReceiptsSectionTitle" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{DynamicResource GlobalFontColor}"/>
             <Setter Property="FontSize" Value="19"/>
@@ -54,815 +50,453 @@
 
     </UserControl.Resources>
 
+    <Grid>
 
-    <Grid x:Name="MainContent"
-          Background="{DynamicResource GlobalBackgroundColor}">
+        <Grid x:Name="MainContent" Background="{DynamicResource GlobalBackgroundColor}">
 
-        <Grid.RowDefinitions>
-            <RowDefinition Height="55"/>
-            <RowDefinition Height="82"/>
-            <RowDefinition Height="*"/>
-        </Grid.RowDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="55"/>
+                <RowDefinition Height="82"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
 
+            <!-- HEADER -->
 
-        <!-- ===================================================== -->
-        <!-- HEADER                                                -->
-        <!-- ===================================================== -->
+            <uc:CaupoHeader Grid.Row="0" Title="Caupo - Računi" Close="CloseButton_Click"/>
 
-        <uc:CaupoHeader Grid.Row="0" Title="Caupo - Računi" Close="CloseButton_Click"/>
+            <!-- GORNJA TRAKA -->
 
-
-        <!-- ===================================================== -->
-        <!-- GORNJA TRAKA                                          -->
-        <!-- ===================================================== -->
-
-        <Grid Grid.Row="1"
-              Margin="24,12,24,8">
-
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="20"/>
-                <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-
-
-            <!-- ================================================= -->
-            <!-- PRETRAGA                                          -->
-            <!-- ================================================= -->
-
-
-            <Grid Grid.Column="0">
-                <uc:CaupoSearchBar
-                        x:Name="ReceiptSearchBar"
-                        SearchText="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                        Suggestions="{Binding SearchSuggestions}"
-                        SuggestionSelected="ReceiptSearchBar_SuggestionSelected"
-                        FirstCommand="{Binding FirstReceiptCommand}"
-                        PreviousCommand="{Binding PreviousReceiptCommand}"
-                        NextCommand="{Binding NextReceiptCommand}"
-                        LastCommand="{Binding LastReceiptCommand}"/>
-            </Grid>
-
-
-
-            <!-- ================================================= -->
-            <!-- AKCIJE                                            -->
-            <!-- ================================================= -->
-
-            <Grid Grid.Column="2"
-                  HorizontalAlignment="Right">
+            <Grid Grid.Row="1" Margin="24,12,24,8">
 
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="120"/>
-                    <ColumnDefinition Width="120"/>
-                    <ColumnDefinition Width="125"/>
-                    <ColumnDefinition Width="125"/>
-                    <ColumnDefinition Width="145"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="20"/>
+                    <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
 
+                <Grid Grid.Column="0">
+                    <uc:CaupoSearchBar x:Name="ReceiptSearchBar"
+                                       SearchText="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                       Suggestions="{Binding SearchSuggestions}"
+                                       SuggestionSelected="ReceiptSearchBar_SuggestionSelected"
+                                       FirstCommand="{Binding FirstReceiptCommand}"
+                                       PreviousCommand="{Binding PreviousReceiptCommand}"
+                                       NextCommand="{Binding NextReceiptCommand}"
+                                       LastCommand="{Binding LastReceiptCommand}"/>
+                </Grid>
 
-                <!-- STORNO -->
+                <!-- AKCIJE -->
 
-                <Button x:Name="BtnStorno"
-                        Grid.Column="0"
-                        Style="{StaticResource PrimaryButtonStyle}"
-                        Height="48"
-                        Margin="3"
-                        
-                        Click="BtnStorno_Click">
+                <Grid Grid.Column="2" HorizontalAlignment="Right">
 
-                    <StackPanel Orientation="Horizontal"
-                                HorizontalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="120"/>
+                        <ColumnDefinition Width="120"/>
+                        <ColumnDefinition Width="125"/>
+                        <ColumnDefinition Width="125"/>
+                        <ColumnDefinition Width="145"/>
+                    </Grid.ColumnDefinitions>
 
-                        <TextBlock FontFamily="pack://application:,,,/Assets/Fonts/#codicon"
-                                   Text="&#xEABF;"
-                                   FontSize="21"
-                                   Margin="0,0,7,0"
-                                   
-                                   VerticalAlignment="Center"/>
+                    <Button x:Name="BtnStorno" Grid.Column="0" Style="{StaticResource PrimaryButtonStyle}"
+                            Height="48" Margin="3" Click="BtnStorno_Click">
 
-                        <TextBlock Text="Storno"
-                                   
-                                   VerticalAlignment="Center"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <TextBlock FontFamily="pack://application:,,,/Assets/Fonts/#codicon" Text="&#xEABF;"
+                                       FontSize="21" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="Storno" VerticalAlignment="Center"/>
+                        </StackPanel>
 
-                    </StackPanel>
+                    </Button>
 
-                </Button>
+                    <Button x:Name="BtnDuplicate" Grid.Column="1" Style="{StaticResource PrimaryButtonStyle}"
+                            Height="48" Margin="3" IsEnabled="{Binding CanIssueCopy}" Click="BtnDuplicate_Click">
 
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <TextBlock FontFamily="pack://application:,,,/Assets/Fonts/#codicon" Text="&#xEA95;"
+                                       FontSize="22" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="Duplikat" VerticalAlignment="Center"/>
+                        </StackPanel>
 
-                <!-- DUPLIKAT -->
+                    </Button>
 
-                <Button x:Name="BtnDuplicate"
-                        Grid.Column="1"
-                        Style="{StaticResource PrimaryButtonStyle}"
-                        Height="48"
-                        Margin="3"
-                        IsEnabled="{Binding CanIssueCopy}"
-                        Click="BtnDuplicate_Click">
+                    <Button x:Name="BtnReprint" Grid.Column="2" Style="{StaticResource PrimaryButtonStyle}"
+                            Height="48" Margin="3" IsEnabled="{Binding CanReprint}" Click="BtnReprint_Click">
 
-                    <StackPanel Orientation="Horizontal"
-                                HorizontalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <TextBlock FontFamily="pack://application:,,,/Assets/Fonts/#codicon" Text="&#xEB37;"
+                                       FontSize="21" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="Ponovi&#x0A;ispis" TextAlignment="Center" LineHeight="13"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
 
-                        <TextBlock FontFamily="pack://application:,,,/Assets/Fonts/#codicon"
-                                   Text="&#xEA95;"
-                                   FontSize="22"
-                                   Margin="0,0,7,0"
-                                   
-                                   VerticalAlignment="Center"/>
+                    </Button>
 
-                        <TextBlock Text="Duplikat"
-                                   
-                                   VerticalAlignment="Center"/>
+                    <Button x:Name="BtnFiscalizeNow" Grid.Column="3" Style="{StaticResource PrimaryButtonStyle}"
+                            Height="48" Margin="3" IsEnabled="{Binding CanFiscalizeLater}" Click="BtnFiscalizeNow_Click">
 
-                    </StackPanel>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <TextBlock FontFamily="pack://application:,,,/Assets/Fonts/#codicon" Text="&#xEB2C;"
+                                       FontSize="21" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="Fiskalizuj" VerticalAlignment="Center"/>
+                        </StackPanel>
 
-                </Button>
+                    </Button>
 
+                    <Button x:Name="BtnMarkImpossible" Grid.Column="4" Style="{StaticResource PrimaryButtonStyle}"
+                            Height="48" Margin="3" IsEnabled="{Binding CanMarkImpossible}" Click="BtnMarkImpossible_Click">
 
-                <!-- PONOVI ISPIS -->
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <TextBlock FontFamily="pack://application:,,,/Assets/Fonts/#codicon" Text="&#xEA76;"
+                                       FontSize="21" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="Prekini&#x0A;fiskalizaciju" TextAlignment="Center" LineHeight="13"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
 
-                <Button x:Name="BtnReprint"
-                        Grid.Column="2"
-                        Style="{StaticResource PrimaryButtonStyle}"
-                        Height="48"
-                        Margin="3"
-                        IsEnabled="{Binding CanReprint}"
-                        Click="BtnReprint_Click">
+                    </Button>
 
-                    <StackPanel Orientation="Horizontal"
-                                HorizontalAlignment="Center">
+                </Grid>
 
-                        <TextBlock FontFamily="pack://application:,,,/Assets/Fonts/#codicon"
-                                   Text="&#xEB37;"
-                                   FontSize="21"
-                                   Margin="0,0,7,0"
-                                   
-                                   VerticalAlignment="Center"/>
+            </Grid>
 
-                        <TextBlock Text="Ponovi&#x0A;ispis"
-                                   TextAlignment="Center"
-                                   LineHeight="13"
-                                   
-                                   VerticalAlignment="Center"/>
+            <!-- GLAVNI SADRŽAJ -->
 
-                    </StackPanel>
+            <Grid Grid.Row="2" Margin="24,4,24,22">
 
-                </Button>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="315"/>
+                    <ColumnDefinition Width="14"/>
+                    <ColumnDefinition Width="1.35*"/>
+                    <ColumnDefinition Width="14"/>
+                    <ColumnDefinition Width="0.85*"/>
+                </Grid.ColumnDefinitions>
 
+                <!-- KARTICA RAČUNA -->
 
-                <!-- FISKALIZUJ -->
+                <Border Grid.Column="0" Style="{StaticResource ReceiptsCard}" Padding="18">
 
-                <Button x:Name="BtnFiscalizeNow"
-                        Grid.Column="3"
-                        Style="{StaticResource PrimaryButtonStyle}"
-                        Height="48"
-                        Margin="3"
-                        IsEnabled="{Binding CanFiscalizeLater}"
-                        Click="BtnFiscalizeNow_Click">
+                    <Grid DataContext="{Binding SelectedReceipt}">
 
-                    <StackPanel Orientation="Horizontal"
-                                HorizontalAlignment="Center">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="18"/>
+                            <RowDefinition Height="44"/>
+                            <RowDefinition Height="44"/>
+                            <RowDefinition Height="44"/>
+                            <RowDefinition Height="44"/>
+                            <RowDefinition Height="44"/>
+                            <RowDefinition Height="44"/>
+                            <RowDefinition Height="44"/>
+                            <RowDefinition Height="44"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
 
-                        <TextBlock FontFamily="pack://application:,,,/Assets/Fonts/#codicon"
-                                   Text="&#xEB2C;"
-                                   FontSize="21"
-                                   Margin="0,0,7,0"
-                                   
-                                   VerticalAlignment="Center"/>
+                        <StackPanel Grid.Row="0">
+                            <TextBlock Text="Odabrani račun" Style="{StaticResource ReceiptsSectionTitle}"/>
+                            <TextBlock Text="Detalji računa" Style="{StaticResource ReceiptsSectionDescription}" Margin="0,3,0,0"/>
+                        </StackPanel>
 
-                        <TextBlock Text="Fiskalizuj"
-                                   
-                                   VerticalAlignment="Center"/>
+                        <Grid Grid.Row="2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="115"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Broj računa" Style="{StaticResource ReceiptDetailLabel}"/>
+                            <TextBlock Grid.Column="1" Text="{Binding BrojRacuna}" Style="{StaticResource ReceiptDetailValue}"/>
+                        </Grid>
 
-                    </StackPanel>
+                        <Grid Grid.Row="3">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="115"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Datum" Style="{StaticResource ReceiptDetailLabel}"/>
+                            <TextBlock Grid.Column="1" Text="{Binding Datum, StringFormat={}{0:dd.MM.yyyy HH:mm}}"
+                                       Style="{StaticResource ReceiptDetailValue}"/>
+                        </Grid>
 
-                </Button>
+                        <Grid Grid.Row="4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="115"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Kupac" Style="{StaticResource ReceiptDetailLabel}"/>
+                            <TextBlock Grid.Column="1" Text="{Binding Kupac}" Style="{StaticResource ReceiptDetailValue}"/>
+                        </Grid>
 
+                        <Grid Grid.Row="5">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="115"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Plaćanje" Style="{StaticResource ReceiptDetailLabel}"/>
+                            <TextBlock Grid.Column="1" Text="{Binding NacinPlacanjaName}" Style="{StaticResource ReceiptDetailValue}"/>
+                        </Grid>
 
-                <!-- PREKINI -->
+                        <Grid Grid.Row="6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="115"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Izdao" Style="{StaticResource ReceiptDetailLabel}"/>
+                            <TextBlock Grid.Column="1" Text="{Binding RadnikName}" Style="{StaticResource ReceiptDetailValue}"/>
+                        </Grid>
 
-                <Button x:Name="BtnMarkImpossible"
-                        Grid.Column="4"
-                        Style="{StaticResource PrimaryButtonStyle}"
-                        Height="48"
-                        Margin="3"
-                        IsEnabled="{Binding CanMarkImpossible}"
-                        Click="BtnMarkImpossible_Click">
+                        <Grid Grid.Row="7">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="115"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Fiskalni broj" Style="{StaticResource ReceiptDetailLabel}"/>
+                            <TextBlock Grid.Column="1" Text="{Binding BrojFiskalnogRacuna}"
+                                       Style="{StaticResource ReceiptDetailValue}" TextWrapping="Wrap"/>
+                        </Grid>
 
-                    <StackPanel Orientation="Horizontal"
-                                HorizontalAlignment="Center">
+                        <Grid Grid.Row="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="115"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Fiskalizovan" Style="{StaticResource ReceiptDetailLabel}"/>
+                            <TextBlock Grid.Column="1" Text="{Binding Fiskalizovan}" Style="{StaticResource ReceiptDetailValue}"/>
+                        </Grid>
 
-                        <TextBlock FontFamily="pack://application:,,,/Assets/Fonts/#codicon"
-                                   Text="&#xEA76;"
-                                   FontSize="21"
-                                   Margin="0,0,7,0"
-                                   
-                                   VerticalAlignment="Center"/>
+                        <Grid Grid.Row="9">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="115"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Reklamiran" Style="{StaticResource ReceiptDetailLabel}"/>
+                            <TextBlock Grid.Column="1" Text="{Binding Reklamiran}" Style="{StaticResource ReceiptDetailValue}"/>
+                        </Grid>
 
-                        <TextBlock Text="Prekini&#x0A;fiskalizaciju"
-                                   TextAlignment="Center"
-                                   LineHeight="13"
-                                   
-                                   VerticalAlignment="Center"/>
+                    </Grid>
 
-                    </StackPanel>
+                </Border>
 
-                </Button>
+                <!-- LISTA RAČUNA -->
+
+                <Border Grid.Column="2" Style="{StaticResource ReceiptsCard}">
+
+                    <Grid>
+
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="60"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <Grid Grid.Row="0" Margin="16,0">
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Računi" Style="{StaticResource ReceiptsSectionTitle}"/>
+                                <TextBlock Text="Pregled izdanih računa" Style="{StaticResource ReceiptsSectionDescription}"
+                                           Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <DataGrid x:Name="ListaRacuna" Grid.Row="1" ItemsSource="{Binding ReceiptsFilter}"
+                                  SelectedItem="{Binding SelectedReceipt, Mode=TwoWay}"
+                                  SelectionChanged="ListaRacuna_SelectionChanged"
+                                  PreviewMouseLeftButtonDown="ListaRacuna_PreviewMouseLeftButtonDown"
+                                  AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column"
+                                  CanUserAddRows="False" CanUserResizeRows="False" CanUserSortColumns="False"
+                                  GridLinesVisibility="None" RowHeight="35" Background="Transparent"
+                                  BorderThickness="0" BorderBrush="{DynamicResource GlobalFontColor}"
+                                  HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                  SelectionMode="Single" ClipToBounds="True" RowStyle="{StaticResource ReklamiranDataGridRowStyle}">
+
+                            <DataGrid.Resources>
+                                <Style TargetType="ScrollBar" BasedOn="{StaticResource WideVerticalScrollBar}"/>
+                            </DataGrid.Resources>
+
+                            <DataGrid.Columns>
+
+                                <DataGridTemplateColumn Header="Broj" Width="65">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding BrojRacuna}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+
+                                <DataGridTemplateColumn Header="Fiskalni broj" Width="1.1*">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding BrojFiskalnogRacuna}" TextAlignment="Left" TextTrimming="CharacterEllipsis"/>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+
+                                <DataGridTemplateColumn Header="Datum" Width="1.1*">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Datum, StringFormat={}{0:dd.MM.yyyy HH:mm}}" TextAlignment="Center"/>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+
+                                <DataGridTemplateColumn Header="Plaćanje" Width="0.9*">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding NacinPlacanjaName}" TextAlignment="Center"/>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+
+                                <DataGridTemplateColumn Header="Tip računa" Width="0.9*">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding TipRacuna}" TextAlignment="Center"/>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+
+                                <DataGridTemplateColumn Header="Radnik" Width="1*">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding RadnikName}" TextAlignment="Right"/>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+
+                                <DataGridTemplateColumn Header="Kupac" Width="1*">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Kupac}" TextAlignment="Right" Padding="10"/>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+
+                            </DataGrid.Columns>
+
+                        </DataGrid>
+
+                    </Grid>
+
+                </Border>
+
+                <!-- STAVKE RAČUNA -->
+
+                <Border Grid.Column="4" Style="{StaticResource ReceiptsCard}">
+
+                    <Grid>
+
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="60"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="70"/>
+                        </Grid.RowDefinitions>
+
+                        <Grid Grid.Row="0" Margin="16,0">
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Stavke računa" Style="{StaticResource ReceiptsSectionTitle}"/>
+                                <TextBlock Text="Artikli odabranog računa" Style="{StaticResource ReceiptsSectionDescription}"
+                                           Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <DataGrid x:Name="ListaStavki" Grid.Row="1" Margin="12,0,12,0" ItemsSource="{Binding ReceiptItems}"
+                                  AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column"
+                                  CanUserAddRows="False" CanUserResizeRows="False" CanUserSortColumns="False"
+                                  GridLinesVisibility="None" RowHeight="35" Background="Transparent" BorderThickness="0"
+                                  HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                  SelectionMode="Single">
+
+                            <DataGrid.Resources>
+                                <Style TargetType="ScrollBar" BasedOn="{StaticResource WideVerticalScrollBar}"/>
+                            </DataGrid.Resources>
+
+                            <DataGrid.Columns>
+
+                                <DataGridTemplateColumn Header="Artikl" Width="2*">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding ArtiklNormativ}" TextWrapping="Wrap"/>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+
+                                <DataGridTemplateColumn Header="Kol." Width="*">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Kolicina, StringFormat={}{0:0.00}}" TextAlignment="Right"/>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+
+                                <DataGridTemplateColumn Header="Cijena" Width="*">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Cijena, StringFormat={}{0:0.00}}" TextAlignment="Right"/>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+
+                                <DataGridTemplateColumn Header="Iznos" Width="*">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Iznos, StringFormat={}{0:0.00}}" TextAlignment="Right"/>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+
+                            </DataGrid.Columns>
+
+                        </DataGrid>
+
+                        <!-- UKUPNO -->
+
+                        <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="#3F3F46">
+
+                            <Grid Margin="18,0">
+
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+
+                                <TextBlock Text="UKUPNO" FontSize="12" FontWeight="SemiBold"
+                                           Opacity="0.65" VerticalAlignment="Center"/>
+
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding IznosRacuna, StringFormat={}{0:0.00}}"
+                                               FontSize="27" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <TextBlock Text=" €" FontSize="15" Opacity="0.65" Margin="3,7,0,0" VerticalAlignment="Center"/>
+                                </StackPanel>
+
+                            </Grid>
+
+                        </Border>
+
+                    </Grid>
+
+                </Border>
 
             </Grid>
 
         </Grid>
 
+        <!-- INDIKATOR IZVRŠAVANJA OPERACIJE -->
 
-        <!-- ===================================================== -->
-        <!-- GLAVNI SADRŽAJ                                        -->
-        <!-- ===================================================== -->
+        <Grid x:Name="OperationOverlay" Panel.ZIndex="100" Background="#80000000"
+              Visibility="Collapsed">
 
-        <Grid Grid.Row="2"
-              Margin="24,4,24,22">
+            <Border Background="{DynamicResource ThemeSurfaceBrush}"
+                    BorderBrush="{DynamicResource GlobalBorderColor}"
+                    BorderThickness="1" CornerRadius="12" Padding="36,28"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    MinWidth="310">
 
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="315"/>
-                <ColumnDefinition Width="14"/>
-                <ColumnDefinition Width="1.35*"/>
-                <ColumnDefinition Width="14"/>
-                <ColumnDefinition Width="0.85*"/>
-            </Grid.ColumnDefinitions>
+                <StackPanel>
 
+                    <ProgressBar IsIndeterminate="True" Width="230" Height="5"
+                                 Foreground="{DynamicResource ThemePrimaryBrush}"
+                                 Margin="0,0,0,20"/>
 
-            <!-- ================================================= -->
-            <!-- KARTICA RAČUNA                                    -->
-            <!-- ================================================= -->
+                    <TextBlock x:Name="OperationText"
+                               Foreground="{DynamicResource GlobalFontColor}"
+                               FontSize="16" FontWeight="SemiBold"
+                               HorizontalAlignment="Center"/>
 
-            <Border Grid.Column="0"
-                    Style="{StaticResource ReceiptsCard}"
-                    Padding="18">
-
-                <Grid DataContext="{Binding SelectedReceipt}">
-
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="18"/>
-                        <RowDefinition Height="44"/>
-                        <RowDefinition Height="44"/>
-                        <RowDefinition Height="44"/>
-                        <RowDefinition Height="44"/>
-                        <RowDefinition Height="44"/>
-                        <RowDefinition Height="44"/>
-                        <RowDefinition Height="44"/>
-                        <RowDefinition Height="44"/>
-                        <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
-
-
-                    <!-- NASLOV -->
-
-                    <StackPanel Grid.Row="0">
-
-                        <TextBlock Text="Odabrani račun"
-                                   Style="{StaticResource ReceiptsSectionTitle}"/>
-
-                        <TextBlock Text="Detalji računa"
-                                   Style="{StaticResource ReceiptsSectionDescription}"
-                                   Margin="0,3,0,0"/>
-
-                    </StackPanel>
-
-
-                    <!-- BROJ -->
-
-                    <Grid Grid.Row="2">
-
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="115"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-
-                        <TextBlock Text="Broj računa"
-                                   Style="{StaticResource ReceiptDetailLabel}"/>
-
-                        <TextBlock Grid.Column="1"
-                                   Text="{Binding BrojRacuna}"
-                                   Style="{StaticResource ReceiptDetailValue}"/>
-
-                    </Grid>
-
-
-                    <!-- DATUM -->
-
-                    <Grid Grid.Row="3">
-
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="115"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-
-                        <TextBlock Text="Datum"
-                                   Style="{StaticResource ReceiptDetailLabel}"/>
-
-                        <TextBlock Grid.Column="1"
-                                   Text="{Binding Datum, StringFormat={}{0:dd.MM.yyyy HH:mm}}"
-                                   Style="{StaticResource ReceiptDetailValue}"/>
-
-                    </Grid>
-
-
-                    <!-- KUPAC -->
-
-                    <Grid Grid.Row="4">
-
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="115"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-
-                        <TextBlock Text="Kupac"
-                                   Style="{StaticResource ReceiptDetailLabel}"/>
-
-                        <TextBlock Grid.Column="1"
-                                   Text="{Binding Kupac}"
-                                   Style="{StaticResource ReceiptDetailValue}"/>
-
-                    </Grid>
-
-
-                    <!-- PLAĆANJE -->
-
-                    <Grid Grid.Row="5">
-
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="115"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-
-                        <TextBlock Text="Plaćanje"
-                                   Style="{StaticResource ReceiptDetailLabel}"/>
-
-                        <TextBlock Grid.Column="1"
-                                   Text="{Binding NacinPlacanjaName}"
-                                   Style="{StaticResource ReceiptDetailValue}"/>
-
-                    </Grid>
-
-
-                    <!-- RADNIK -->
-
-                    <Grid Grid.Row="6">
-
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="115"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-
-                        <TextBlock Text="Izdao"
-                                   Style="{StaticResource ReceiptDetailLabel}"/>
-
-                        <TextBlock Grid.Column="1"
-                                   Text="{Binding RadnikName}"
-                                   Style="{StaticResource ReceiptDetailValue}"/>
-
-                    </Grid>
-
-
-                    <!-- FISKALNI BROJ -->
-
-                    <Grid Grid.Row="7">
-
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="115"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-
-                        <TextBlock Text="Fiskalni broj"
-                                   Style="{StaticResource ReceiptDetailLabel}"/>
-
-                        <TextBlock Grid.Column="1"
-                                   Text="{Binding BrojFiskalnogRacuna}"
-                                   Style="{StaticResource ReceiptDetailValue}"
-                                   TextWrapping="Wrap"/>
-
-                    </Grid>
-
-
-                    <!-- STATUS -->
-
-                    <Grid Grid.Row="8">
-
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="115"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-
-                        <TextBlock Text="Fiskalizovan"
-                                   Style="{StaticResource ReceiptDetailLabel}"/>
-
-                        <TextBlock Grid.Column="1"
-                                   Text="{Binding Fiskalizovan}"
-                                   Style="{StaticResource ReceiptDetailValue}"/>
-
-                    </Grid>
-
-                    <Grid Grid.Row="9">
-
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="115"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-
-                        <TextBlock Text="Reklamiran"
-                 Style="{StaticResource ReceiptDetailLabel}"/>
-
-                        <TextBlock Grid.Column="1"
-                 Text="{Binding Reklamiran}"
-                 Style="{StaticResource ReceiptDetailValue}"/>
-
-                    </Grid>
-
-                </Grid>
-
-            </Border>
-
-
-            <!-- ================================================= -->
-            <!-- LISTA RAČUNA                                      -->
-            <!-- ================================================= -->
-
-            <Border Grid.Column="2"
-                    Style="{StaticResource ReceiptsCard}">
-
-                <Grid>
-
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="60"/>
-                        <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
-
-
-                    <!-- NASLOV -->
-
-                    <Grid Grid.Row="0"
-                          Margin="16,0">
-
-                        <StackPanel VerticalAlignment="Center">
-
-                            <TextBlock Text="Računi"
-                                       Style="{StaticResource ReceiptsSectionTitle}"/>
-
-                            <TextBlock Text="Pregled izdanih računa"
-                                       Style="{StaticResource ReceiptsSectionDescription}"
-                                       Margin="0,2,0,0"/>
-
-                        </StackPanel>
-
-                    </Grid>
-
-
-
-                    <DataGrid x:Name="ListaRacuna"
-                              Grid.Row="1"
-                              ItemsSource="{Binding ReceiptsFilter}"
-                              SelectedItem="{Binding SelectedReceipt, Mode=TwoWay}"
-                              SelectionChanged="ListaRacuna_SelectionChanged"
-                              PreviewMouseLeftButtonDown="ListaRacuna_PreviewMouseLeftButtonDown"
-                              AutoGenerateColumns="False"
-                              IsReadOnly="True"
-                              HeadersVisibility="Column"
-                              CanUserAddRows="False"
-                              CanUserResizeRows="False"
-                              CanUserSortColumns="False"
-                              GridLinesVisibility="None"
-                              RowHeight="35"
-                              Background="Transparent"
-                              BorderThickness="0"
-                              BorderBrush="{DynamicResource GlobalFontColor}"
-                              
-                              HorizontalScrollBarVisibility="Disabled"
-                              ScrollViewer.VerticalScrollBarVisibility="Auto"
-                              SelectionMode="Single"
-                              ClipToBounds="True"
-                              RowStyle="{StaticResource ReklamiranDataGridRowStyle}">
-
-                        <DataGrid.Resources>
-
-                            <Style TargetType="ScrollBar"
-                                   BasedOn="{StaticResource WideVerticalScrollBar}"/>
-
-                        </DataGrid.Resources>
-
-                        <DataGrid.Columns>
-
-
-                            <DataGridTemplateColumn Header="Broj"
-                                                    Width="65">
-
-                                <DataGridTemplateColumn.CellTemplate>
-
-                                    <DataTemplate>
-
-                                        <TextBlock Text="{Binding BrojRacuna}"
-                                                   HorizontalAlignment="Center"
-                                                   VerticalAlignment="Center"/>
-
-                                    </DataTemplate>
-
-                                </DataGridTemplateColumn.CellTemplate>
-
-                            </DataGridTemplateColumn>
-
-
-                            <DataGridTemplateColumn Header="Fiskalni broj"
-                                                    Width="1.1*">
-
-                                <DataGridTemplateColumn.CellTemplate>
-
-                                    <DataTemplate>
-
-                                        <TextBlock Text="{Binding BrojFiskalnogRacuna}"
-                                                   TextAlignment="Left"
-                                                   TextTrimming="CharacterEllipsis"/>
-
-                                    </DataTemplate>
-
-                                </DataGridTemplateColumn.CellTemplate>
-
-                            </DataGridTemplateColumn>
-
-
-                            <DataGridTemplateColumn Header="Datum"
-                                                    Width="1.1*">
-
-                                <DataGridTemplateColumn.CellTemplate>
-
-                                    <DataTemplate>
-
-                                        <TextBlock Text="{Binding Datum, StringFormat={}{0:dd.MM.yyyy HH:mm}}"
-                                                   TextAlignment="Center"/>
-
-                                    </DataTemplate>
-
-                                </DataGridTemplateColumn.CellTemplate>
-
-                            </DataGridTemplateColumn>
-
-
-                            <DataGridTemplateColumn Header="Plaćanje"
-                                                    Width="0.9*">
-
-                                <DataGridTemplateColumn.CellTemplate>
-
-                                    <DataTemplate>
-
-                                        <TextBlock Text="{Binding NacinPlacanjaName}"
-                                                   TextAlignment="Center"/>
-
-                                    </DataTemplate>
-
-                                </DataGridTemplateColumn.CellTemplate>
-
-                            </DataGridTemplateColumn>
-
-                            <DataGridTemplateColumn Header="Tip računa"
-                          Width="0.9*">
-
-                                <DataGridTemplateColumn.CellTemplate>
-
-                                    <DataTemplate>
-
-                                        <TextBlock Text="{Binding TipRacuna}"
-                         TextAlignment="Center"/>
-
-                                    </DataTemplate>
-
-                                </DataGridTemplateColumn.CellTemplate>
-
-                            </DataGridTemplateColumn>
-
-
-                            <DataGridTemplateColumn Header="Radnik"
-                                                    Width="1*">
-
-                                <DataGridTemplateColumn.CellTemplate>
-
-                                    <DataTemplate>
-
-                                        <TextBlock Text="{Binding RadnikName}"
-                                                   TextAlignment="Right"/>
-
-                                    </DataTemplate>
-
-                                </DataGridTemplateColumn.CellTemplate>
-
-                            </DataGridTemplateColumn>
-
-
-                            <DataGridTemplateColumn Header="Kupac"
-                                                    Width="1*">
-
-                                <DataGridTemplateColumn.CellTemplate>
-
-                                    <DataTemplate>
-
-                                        <TextBlock Text="{Binding Kupac}"
-                                                   TextAlignment="Right"
-                                                   Padding="10"/>
-
-                                    </DataTemplate>
-
-                                </DataGridTemplateColumn.CellTemplate>
-
-                            </DataGridTemplateColumn>
-
-                        </DataGrid.Columns>
-
-                    </DataGrid>
-
-                </Grid>
-
-            </Border>
-
-
-            <!-- ================================================= -->
-            <!-- STAVKE RAČUNA                                     -->
-            <!-- ================================================= -->
-
-            <Border Grid.Column="4"
-                    Style="{StaticResource ReceiptsCard}">
-
-                <Grid>
-
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="60"/>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="70"/>
-                    </Grid.RowDefinitions>
-
-
-                    <!-- NASLOV -->
-
-                    <Grid Grid.Row="0"
-                          Margin="16,0">
-
-                        <StackPanel VerticalAlignment="Center">
-
-                            <TextBlock Text="Stavke računa"
-                                       Style="{StaticResource ReceiptsSectionTitle}"/>
-
-                            <TextBlock Text="Artikli odabranog računa"
-                                       Style="{StaticResource ReceiptsSectionDescription}"
-                                       Margin="0,2,0,0"/>
-
-                        </StackPanel>
-
-                    </Grid>
-
-
-                    <!-- STAVKE -->
-
-                    <DataGrid x:Name="ListaStavki"
-                              Grid.Row="1"
-                              Margin="12,0,12,0"
-                              ItemsSource="{Binding ReceiptItems}"
-                              AutoGenerateColumns="False"
-                              IsReadOnly="True"
-                              HeadersVisibility="Column"
-                              CanUserAddRows="False"
-                              CanUserResizeRows="False"
-                              CanUserSortColumns="False"
-                              GridLinesVisibility="None"
-                              RowHeight="35"
-                              Background="Transparent"
-                              BorderThickness="0"
-                              
-                              HorizontalScrollBarVisibility="Disabled"
-                              ScrollViewer.VerticalScrollBarVisibility="Auto"
-                              SelectionMode="Single">
-
-                        <DataGrid.Resources>
-
-                            <Style TargetType="ScrollBar"
-                                   BasedOn="{StaticResource WideVerticalScrollBar}"/>
-
-                        </DataGrid.Resources>
-
-                        <DataGrid.Columns>
-
-
-                            <DataGridTemplateColumn Header="Artikl"
-                                                    Width="2*">
-
-                                <DataGridTemplateColumn.CellTemplate>
-
-                                    <DataTemplate>
-
-                                        <TextBlock Text="{Binding ArtiklNormativ}"
-                                                   TextWrapping="Wrap"/>
-
-                                    </DataTemplate>
-
-                                </DataGridTemplateColumn.CellTemplate>
-
-                            </DataGridTemplateColumn>
-
-
-                            <DataGridTemplateColumn Header="Kol."
-                                                    Width="*">
-
-                                <DataGridTemplateColumn.CellTemplate>
-
-                                    <DataTemplate>
-
-                                        <TextBlock Text="{Binding Kolicina, StringFormat={}{0:0.00}}"
-                                                   TextAlignment="Right"/>
-
-                                    </DataTemplate>
-
-                                </DataGridTemplateColumn.CellTemplate>
-
-                            </DataGridTemplateColumn>
-
-
-                            <DataGridTemplateColumn Header="Cijena"
-                                                    Width="*">
-
-                                <DataGridTemplateColumn.CellTemplate>
-
-                                    <DataTemplate>
-
-                                        <TextBlock Text="{Binding Cijena, StringFormat={}{0:0.00}}"
-                                                   TextAlignment="Right"/>
-
-                                    </DataTemplate>
-
-                                </DataGridTemplateColumn.CellTemplate>
-
-                            </DataGridTemplateColumn>
-
-
-                            <DataGridTemplateColumn Header="Iznos"
-                                                    Width="*">
-
-                                <DataGridTemplateColumn.CellTemplate>
-
-                                    <DataTemplate>
-
-                                        <TextBlock Text="{Binding Iznos, StringFormat={}{0:0.00}}"
-                                                   TextAlignment="Right"/>
-
-                                    </DataTemplate>
-
-                                </DataGridTemplateColumn.CellTemplate>
-
-                            </DataGridTemplateColumn>
-
-                        </DataGrid.Columns>
-
-                    </DataGrid>
-
-
-                    <!-- UKUPNO -->
-
-                    <Border Grid.Row="2"
-                            BorderThickness="0,1,0,0"
-                            BorderBrush="#3F3F46">
-
-                        <Grid Margin="18,0">
-
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-
-                            <TextBlock Text="UKUPNO"
-                                       
-                                       FontSize="12"
-                                       FontWeight="SemiBold"
-                                       Opacity="0.65"
-                                       VerticalAlignment="Center"/>
-
-                            <StackPanel Grid.Column="1"
-                                        Orientation="Horizontal"
-                                        VerticalAlignment="Center">
-
-                                <TextBlock Text="{Binding IznosRacuna, StringFormat={}{0:0.00}}"
-                                           
-                                           FontSize="27"
-                                           FontWeight="SemiBold"
-                                           VerticalAlignment="Center"/>
-
-                                <TextBlock Text=" €"
-                                           
-                                           FontSize="15"
-                                           Opacity="0.65"
-                                           Margin="3,7,0,0"
-                                           VerticalAlignment="Center"/>
-
-                            </StackPanel>
-
-                        </Grid>
-
-                    </Border>
-
-                </Grid>
+                </StackPanel>
 
             </Border>
 

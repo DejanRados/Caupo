@@ -25,6 +25,8 @@ namespace Caupo.Fiscal.Serbia
             if (request.Items.Count == 0)
                 throw new FiscalException("Račun nema stavki.");
 
+            string? buyerId = PrepareBuyerId(request.Buyer);
+
             var items = new List<SerbiaInvoiceItem>();
 
             foreach (var item in request.Items)
@@ -56,12 +58,6 @@ namespace Caupo.Fiscal.Serbia
                 });
             }
 
-            string? buyerId = request.Buyer == null || request.Buyer.IsCitizen
-                ? null : request.Buyer.TaxId?.Trim();
-
-            if (request.Buyer != null && !request.Buyer.IsCitizen && string.IsNullOrWhiteSpace(buyerId))
-                throw new FiscalException($"Kupac '{request.Buyer.Name}' nema poreski identifikacioni broj.");
-
             string? referentDt = request.ReferentDocumentDateTime?
                 .ToString("yyyy-MM-dd'T'HH:mm:ss.fffzzz", CultureInfo.InvariantCulture);
 
@@ -91,5 +87,56 @@ namespace Caupo.Fiscal.Serbia
                 Items = items
             };
         }
+
+        private static string? PrepareBuyerId(FiscalBuyer? buyer)
+        {
+            if (buyer == null || buyer.IsCitizen)
+                return null;
+
+            string buyerId = buyer.TaxId?.Trim() ?? string.Empty;
+            string jbkjs = buyer.Jbkjs?.Trim() ?? string.Empty;
+
+            if (string.IsNullOrWhiteSpace(buyerId))
+                throw new FiscalException($"Kupac '{buyer.Name}' nema unesen PIB ili drugi identifikacioni broj.");
+
+            // Već formatirana identifikacija korisnika javnih sredstava.
+            if (buyerId.StartsWith("12:", StringComparison.Ordinal))
+            {
+                string[] parts = buyerId.Split(':');
+
+                if (parts.Length != 3 || !IsDigits(parts[1], 9) || !IsDigits(parts[2], 5))
+                    throw new FiscalException($"Kupac '{buyer.Name}' ima neispravan PIB ili JBKJS.");
+
+                if (jbkjs.Length > 0 && jbkjs != parts[2])
+                    throw new FiscalException($"Kupac '{buyer.Name}' ima neusaglašene JBKJS podatke.");
+
+                return buyerId;
+            }
+
+            // Ostale već formatirane identifikacije kupaca.
+            if (buyerId.Contains(':') && !buyerId.StartsWith("10:", StringComparison.Ordinal))
+            {
+                if (jbkjs.Length > 0)
+                    throw new FiscalException($"Kupac '{buyer.Name}' mora imati PIB ako je unesen JBKJS.");
+
+                return buyerId;
+            }
+
+            string pib = buyerId.StartsWith("10:", StringComparison.Ordinal) ? buyerId[3..] : buyerId;
+
+            if (!IsDigits(pib, 9))
+                throw new FiscalException($"Kupac '{buyer.Name}' nema ispravan devetocifreni PIB.");
+
+            if (jbkjs.Length == 0)
+                return $"10:{pib}";
+
+            if (!IsDigits(jbkjs, 5))
+                throw new FiscalException($"Kupac '{buyer.Name}' nema ispravan petocifreni JBKJS.");
+
+            return $"12:{pib}:{jbkjs}";
+        }
+
+        private static bool IsDigits(string value, int length) =>
+            value.Length == length && value.All(c => c >= '0' && c <= '9');
     }
 }

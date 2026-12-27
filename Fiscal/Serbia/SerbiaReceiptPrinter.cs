@@ -1,4 +1,3 @@
-using Caupo.Fiscal.Common;
 using Caupo.Fiscal.Serbia.Models;
 using Caupo.Properties;
 using QRCoder;
@@ -6,16 +5,12 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Printing;
-using System.Globalization;
 using System.IO;
-using System.Text;
 
 namespace Caupo.Fiscal.Serbia
 {
     public sealed class SerbiaReceiptPrinter
     {
-        private const int JournalWidth = 40;
-
         private string _journalText = string.Empty;
         private Bitmap? _qrBitmap;
 
@@ -64,26 +59,14 @@ namespace Caupo.Fiscal.Serbia
             return PrintDocumentAsync(printerName, cancellationToken);
         }
 
-        public Task<bool> ReprintAsync(SerbiaReceiptReprintData data, CancellationToken cancellationToken = default)
+        public Task<bool> ReprintAsync(string journal, string verificationUrl, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
             if (!string.Equals(Settings.Default.ExterniPrinter, "DA", StringComparison.OrdinalIgnoreCase))
-                return Task.FromResult(true);
-
-            if (data == null)
-                throw new ArgumentNullException(nameof(data));
-
-            if (data.Items.Count == 0)
                 return Task.FromResult(false);
 
-            if (string.IsNullOrWhiteSpace(data.FiscalNumber))
-                return Task.FromResult(false);
-
-            if (string.IsNullOrWhiteSpace(data.InvoiceCounter))
-                return Task.FromResult(false);
-
-            if (string.IsNullOrWhiteSpace(data.VerificationUrl))
+            if (string.IsNullOrWhiteSpace(journal) || string.IsNullOrWhiteSpace(verificationUrl))
                 return Task.FromResult(false);
 
             string printerName = Settings.Default.POSPrinter ?? string.Empty;
@@ -91,22 +74,20 @@ namespace Caupo.Fiscal.Serbia
             if (string.IsNullOrWhiteSpace(printerName))
                 return Task.FromResult(false);
 
-            _journalText = BuildReprintJournal(data);
+            _journalText = journal;
 
             Debug.WriteLine("=======================================================");
-            Debug.WriteLine("[SR REPRINT JOURNAL] START");
+            Debug.WriteLine("[SR REPRINT] Originalni sačuvani journal");
             Debug.WriteLine("=======================================================");
             Debug.WriteLine(_journalText);
             Debug.WriteLine("=======================================================");
-            Debug.WriteLine("[SR REPRINT JOURNAL] END");
-            Debug.WriteLine("=======================================================");
 
             _qrBitmap?.Dispose();
-            _qrBitmap = GenerateQrCode(data.VerificationUrl);
+            _qrBitmap = GenerateQrCode(verificationUrl);
 
             if (_qrBitmap == null)
             {
-                Debug.WriteLine("[SR REPRINT] QR nije moguće generisati iz Verification URL-a.");
+                Debug.WriteLine("[SR REPRINT] QR nije moguće generisati.");
                 return Task.FromResult(false);
             }
 
@@ -159,234 +140,6 @@ namespace Caupo.Fiscal.Serbia
                 _qrBitmap?.Dispose();
                 _qrBitmap = null;
             }
-        }
-
-        private static string BuildReprintJournal(SerbiaReceiptReprintData data)
-        {
-            var sb = new StringBuilder();
-
-            sb.AppendLine(Center("ФИСКАЛНИ РАЧУН", '='));
-
-            AppendCompanyHeader(sb);
-
-            sb.AppendLine(LeftRight("Касир:", data.Cashier));
-            sb.AppendLine(LeftRight("ЕСИР број:", data.LocalReceiptNumber.ToString(CultureInfo.InvariantCulture)));
-            sb.AppendLine(LeftRight("ЕСИР време:", FormatDateTime(data.EsirDateTime)));
-
-            if (data.IsRefund)
-            {
-                if (!string.IsNullOrWhiteSpace(data.ReferentDocumentNumber))
-                    sb.AppendLine(LeftRight("Реф. број:", data.ReferentDocumentNumber));
-
-                if (data.ReferentDocumentDateTime.HasValue)
-                    sb.AppendLine(LeftRight("Реф. време:", FormatDateTime(data.ReferentDocumentDateTime.Value)));
-            }
-
-            sb.AppendLine(Center(data.IsRefund ? "ПРОМЕТ РЕФУНДАЦИЈА" : "ПРОМЕТ ПРОДАЈА", '-'));
-            sb.AppendLine("Артикли");
-            sb.AppendLine(new string('=', JournalWidth));
-            sb.AppendLine("Назив   Цена         Кол.         Укупно");
-
-            foreach (var item in data.Items)
-            {
-                string itemName = item.Name;
-
-                if (!string.IsNullOrWhiteSpace(item.TaxLabel))
-                    itemName += $" ({item.TaxLabel})";
-
-                foreach (string line in Wrap(itemName, JournalWidth))
-                    sb.AppendLine(line);
-
-                decimal total = Math.Round(item.Quantity * item.UnitPrice, 2, MidpointRounding.AwayFromZero);
-
-                if (data.IsRefund)
-                    total = -Math.Abs(total);
-
-                string price = FormatAmount(item.UnitPrice);
-                string quantity = FormatQuantity(item.Quantity);
-                string totalText = FormatAmount(total);
-
-                sb.AppendLine(price.PadLeft(13) + quantity.PadLeft(11) + totalText.PadLeft(16));
-            }
-
-            sb.AppendLine(new string('-', JournalWidth));
-
-            if (data.IsRefund)
-            {
-                sb.AppendLine(LeftRight("Укупна рефундација:", FormatAmount(data.TotalAmount)));
-                sb.AppendLine(LeftRight(GetPaymentName(data.PaymentType) + ":", FormatAmount(data.TotalAmount)));
-            }
-            else
-            {
-                sb.AppendLine(LeftRight("Укупан износ:", FormatAmount(data.TotalAmount)));
-                sb.AppendLine(LeftRight(GetPaymentName(data.PaymentType) + ":", FormatAmount(data.TotalAmount)));
-            }
-
-            sb.AppendLine(new string('=', JournalWidth));
-            sb.AppendLine("Ознака       Име      Стопа        Порез");
-
-            var taxes = data.Items
-                .GroupBy(x => new
-                {
-                    Label = x.TaxLabel,
-                    Name = x.TaxName,
-                    Rate = x.TaxRate
-                })
-                .Select(group =>
-                {
-                    decimal tax = group.Sum(item =>
-                    {
-                        decimal gross = Math.Round(item.Quantity * item.UnitPrice, 2, MidpointRounding.AwayFromZero);
-
-                        if (item.TaxRate <= 0m)
-                            return 0m;
-
-                        return gross - gross / (1m + item.TaxRate / 100m);
-                    });
-
-                    return new
-                    {
-                        group.Key.Label,
-                        group.Key.Name,
-                        group.Key.Rate,
-                        Tax = Math.Round(tax, 2, MidpointRounding.AwayFromZero)
-                    };
-                })
-                .OrderBy(x => x.Label)
-                .ToList();
-
-            foreach (var tax in taxes)
-            {
-                string label = Limit(tax.Label, 6).PadRight(6);
-                string name = Limit(tax.Name, 10).PadLeft(10);
-                string rate = (FormatAmount(tax.Rate) + "%").PadLeft(9);
-                string amount = FormatAmount(tax.Tax).PadLeft(13);
-
-                sb.AppendLine(label + name + rate + amount);
-            }
-
-            sb.AppendLine(new string('-', JournalWidth));
-
-            decimal totalTax = taxes.Sum(x => x.Tax);
-
-            sb.AppendLine(LeftRight("Укупан износ пореза:", FormatAmount(totalTax)));
-            sb.AppendLine(new string('=', JournalWidth));
-            sb.AppendLine(LeftRight("ПФР време:", FormatDateTime(data.PfrDateTime)));
-            sb.AppendLine(LeftRight("ПФР број рачуна:", data.FiscalNumber));
-            sb.AppendLine(LeftRight("Бројач рачуна:", data.InvoiceCounter));
-            sb.AppendLine(new string('=', JournalWidth));
-            sb.AppendLine(Center("КРАЈ ФИСКАЛНОГ РАЧУНА", '='));
-
-            return sb.ToString().TrimEnd();
-        }
-
-        private static void AppendCompanyHeader(StringBuilder sb)
-        {
-            string pib = Settings.Default.PDV ?? string.Empty;
-            string firma = Settings.Default.Firma ?? string.Empty;
-            string adresa = Settings.Default.Adresa ?? string.Empty;
-            string mjesto = Settings.Default.Mjesto ?? string.Empty;
-
-            if (!string.IsNullOrWhiteSpace(pib))
-                sb.AppendLine(Center(pib));
-
-            if (!string.IsNullOrWhiteSpace(firma))
-                sb.AppendLine(Center(firma));
-
-            if (!string.IsNullOrWhiteSpace(firma))
-                sb.AppendLine(Center(firma));
-
-            if (!string.IsNullOrWhiteSpace(adresa))
-                sb.AppendLine(Center(adresa));
-
-            if (!string.IsNullOrWhiteSpace(mjesto))
-                sb.AppendLine(Center(mjesto));
-        }
-
-        private static string GetPaymentName(FiscalPaymentType paymentType)
-        {
-            return paymentType switch
-            {
-                FiscalPaymentType.Cash => "Готовина",
-                FiscalPaymentType.Card => "Картица",
-                FiscalPaymentType.Check => "Чек",
-                FiscalPaymentType.WireTransfer => "Пренос на рачун",
-                _ => "Друго"
-            };
-        }
-
-        private static string FormatDateTime(DateTime value)
-        {
-            return value.ToString("d.M.yyyy. HH:mm:ss", CultureInfo.InvariantCulture);
-        }
-
-        private static string FormatAmount(decimal value)
-        {
-            return value.ToString("0.00", CultureInfo.InvariantCulture).Replace('.', ',');
-        }
-
-        private static string FormatQuantity(decimal value)
-        {
-            return value.ToString("0.###", CultureInfo.InvariantCulture).Replace('.', ',');
-        }
-
-        private static string LeftRight(string left, string right)
-        {
-            left ??= string.Empty;
-            right ??= string.Empty;
-
-            if (left.Length + right.Length >= JournalWidth)
-            {
-                int maxRight = Math.Max(1, JournalWidth - left.Length - 1);
-                right = Limit(right, maxRight);
-            }
-
-            return left + new string(' ', Math.Max(1, JournalWidth - left.Length - right.Length)) + right;
-        }
-
-        private static string Center(string text, char fill = ' ')
-        {
-            text = text?.Trim() ?? string.Empty;
-
-            if (fill != ' ')
-                text = $" {text} ";
-
-            if (text.Length >= JournalWidth)
-                return Limit(text, JournalWidth);
-
-            int remaining = JournalWidth - text.Length;
-            int left = remaining / 2;
-            int right = remaining - left;
-
-            return new string(fill, left) + text + new string(fill, right);
-        }
-
-        private static IEnumerable<string> Wrap(string text, int width)
-        {
-            if (string.IsNullOrEmpty(text))
-            {
-                yield return string.Empty;
-                yield break;
-            }
-
-            int index = 0;
-
-            while (index < text.Length)
-            {
-                int length = Math.Min(width, text.Length - index);
-
-                yield return text.Substring(index, length);
-
-                index += length;
-            }
-        }
-
-        private static string Limit(string? value, int maxLength)
-        {
-            if (string.IsNullOrEmpty(value))
-                return string.Empty;
-
-            return value.Length <= maxLength ? value : value[..maxLength];
         }
 
         private void OnPrintPage(object? sender, PrintPageEventArgs e)

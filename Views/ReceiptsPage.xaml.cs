@@ -6,19 +6,56 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using static Caupo.Data.DatabaseTables;
 
 namespace Caupo.Views
 {
     public partial class ReceiptsPage : UserControl
     {
+        private bool _operationInProgress;
+
         public ReceiptsPage()
         {
             DataContext = new ReceiptsViewModel();
 
             InitializeComponent();
+        }
 
+        // ============================================================
+        // INDIKATOR IZVRŠAVANJA OPERACIJE
+        // ============================================================
 
+        private async Task ExecuteOperationAsync(string message, string logPrefix, Func<Task> operation)
+        {
+            if (_operationInProgress)
+                return;
+
+            _operationInProgress = true;
+
+            try
+            {
+                MainContent.IsEnabled = false;
+                OperationText.Text = message;
+                OperationOverlay.Visibility = Visibility.Visible;
+
+                await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+                await operation();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[{logPrefix}] Greška: {ex}");
+
+                ShowMessage("GREŠKA", ex.Message);
+            }
+            finally
+            {
+                OperationOverlay.Visibility = Visibility.Collapsed;
+                MainContent.IsEnabled = true;
+
+                _operationInProgress = false;
+            }
         }
 
         // ============================================================
@@ -27,6 +64,9 @@ namespace Caupo.Views
 
         private void CloseButton_Click(object sender, RoutedEventArgs e)
         {
+            if (_operationInProgress)
+                return;
+
             var page = new HomePage
             {
                 DataContext = new HomeViewModel()
@@ -38,8 +78,15 @@ namespace Caupo.Views
         // ============================================================
         // SELECTION
         // ============================================================
+
         private void ListaRacuna_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
+            if (_operationInProgress)
+            {
+                e.Handled = true;
+                return;
+            }
+
             DependencyObject? source = e.OriginalSource as DependencyObject;
 
             while (source != null && source is not DataGridRow)
@@ -73,10 +120,11 @@ namespace Caupo.Views
             dataGrid.ScrollIntoView(dataGrid.SelectedItem);
         }
 
-        // Izbor rezultata pretrage računa.
-
         private async void ReceiptSearchBar_SuggestionSelected(object? sender, Caupo.UserControls.SearchSuggestionSelectedEventArgs e)
         {
+            if (_operationInProgress)
+                return;
+
             if (e.Suggestion.Item is not TblRacuni receipt)
                 return;
 
@@ -84,6 +132,7 @@ namespace Caupo.Views
                 return;
 
             vm.SelectedReceipt = receipt;
+
             await vm.LoadReceiptItems(receipt);
 
             if (ReferenceEquals(vm.SelectedReceipt, receipt))
@@ -96,14 +145,15 @@ namespace Caupo.Views
         }
 
         // ============================================================
-        // PNOVNI PRINT
-        // ==
+        // PONOVNI ISPIS
+        // ============================================================
+
         private async void BtnReprint_Click(object sender, RoutedEventArgs e)
         {
             if (DataContext is not ReceiptsViewModel viewModel)
                 return;
 
-            try
+            await ExecuteOperationAsync("Štampam račun...", "REPRINT", async () =>
             {
                 FiscalResult result = await viewModel.PonovoStampajAsync();
 
@@ -117,12 +167,7 @@ namespace Caupo.Views
 
                 if (!result.Printed)
                     ShowMessage("UPOZORENJE", "Račun nije isprintan.");
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("[REPRINT] Greška: " + ex);
-                ShowMessage("GREŠKA", ex.Message);
-            }
+            });
         }
 
         // ============================================================
@@ -134,7 +179,7 @@ namespace Caupo.Views
             if (DataContext is not ReceiptsViewModel viewModel)
                 return;
 
-            try
+            await ExecuteOperationAsync("Izdajem kopiju računa...", "COPY", async () =>
             {
                 FiscalResult result = await viewModel.IzdajKopijuAsync();
 
@@ -150,12 +195,7 @@ namespace Caupo.Views
 
                 if (!string.IsNullOrWhiteSpace(warning))
                     ShowMessage("UPOZORENJE", warning);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("[COPY] Greška: " + ex);
-                ShowMessage("GREŠKA", ex.Message);
-            }
+            });
         }
 
         // ============================================================
@@ -164,7 +204,7 @@ namespace Caupo.Views
 
         private async void BtnStorno_Click(object sender, RoutedEventArgs e)
         {
-            if (DataContext is not ReceiptsViewModel viewModel)
+            if (_operationInProgress || DataContext is not ReceiptsViewModel viewModel)
                 return;
 
             if (viewModel.SelectedReceipt == null)
@@ -175,7 +215,7 @@ namespace Caupo.Views
 
             TblRacuni selectedItem = viewModel.SelectedReceipt;
 
-            try
+            await ExecuteOperationAsync("Storniram račun...", "REFUND", async () =>
             {
                 FiscalResult result = await viewModel.StornirajRacunAsync();
 
@@ -196,20 +236,16 @@ namespace Caupo.Views
 
                 if (viewModel.SelectedReceipt != null)
                     ListaRacuna.ScrollIntoView(viewModel.SelectedReceipt);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("[REFUND] Greška: " + ex);
-                ShowMessage("GREŠKA", ex.Message);
-            }
+            });
         }
 
         // ============================================================
-        // FISKALIZUJ NAKNADNO
+        // NAKNADNA FISKALIZACIJA
         // ============================================================
+
         private async void BtnFiscalizeNow_Click(object sender, RoutedEventArgs e)
         {
-            if (DataContext is not ReceiptsViewModel viewModel)
+            if (_operationInProgress || DataContext is not ReceiptsViewModel viewModel)
                 return;
 
             if (viewModel.SelectedReceipt == null)
@@ -220,20 +256,16 @@ namespace Caupo.Views
 
             TblRacuni selectedItem = viewModel.SelectedReceipt;
 
-            try
+            await ExecuteOperationAsync("Fiskalizujem račun...", "HR MANUAL FISCALIZATION", async () =>
             {
-                BtnFiscalizeNow.IsEnabled = false;
-
                 FiscalResult result = await viewModel.NaknadnoFiskalizujAsync();
 
                 Debug.WriteLine($"[HR MANUAL FISCALIZATION] Success={result.Success}, Fiscalized={result.Fiscalized}, Saved={result.SavedToDatabase}, FiscalNumber={result.FiscalNumber}");
 
                 if (!result.Success || !result.Fiscalized)
                 {
-                    ShowMessage(
-                        "NAKNADNA FISKALIZACIJA",
-                        result.ErrorMessage ??
-                        "Račun trenutno nije fiskalizovan.\n\nCaupo će automatski nastaviti pokušavati.");
+                    ShowMessage("NAKNADNA FISKALIZACIJA",
+                        result.ErrorMessage ?? "Račun trenutno nije fiskalizovan.\n\nCaupo će automatski nastaviti pokušavati.");
 
                     return;
                 }
@@ -243,28 +275,18 @@ namespace Caupo.Views
                 if (viewModel.SelectedReceipt != null)
                     ListaRacuna.ScrollIntoView(viewModel.SelectedReceipt);
 
-                ShowMessage(
-                    "NAKNADNA FISKALIZACIJA",
+                ShowMessage("NAKNADNA FISKALIZACIJA",
                     $"Račun je uspješno fiskalizovan.\n\nJIR:\n{result.FiscalNumber}");
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("[HR MANUAL FISCALIZATION] Greška: " + ex);
-                ShowMessage("GREŠKA", ex.Message);
-            }
-            finally
-            {
-                BtnFiscalizeNow.IsEnabled = viewModel.CanFiscalizeLater;
-            }
+            });
         }
 
         // ============================================================
-        // Prekini naknadnu fiskalizaciju (Mark Impossible)
+        // PREKINI NAKNADNU FISKALIZACIJU
         // ============================================================
 
         private async void BtnMarkImpossible_Click(object sender, RoutedEventArgs e)
         {
-            if (DataContext is not ReceiptsViewModel viewModel)
+            if (_operationInProgress || DataContext is not ReceiptsViewModel viewModel)
                 return;
 
             if (!viewModel.CanMarkImpossible)
@@ -284,31 +306,32 @@ namespace Caupo.Views
                 return;
 
             var selectedReceipt = viewModel.SelectedReceipt;
-            FiscalResult fiscalResult = await viewModel.MarkImpossibleAsync(popup.ConfirmedWorker);
+            var confirmedWorker = popup.ConfirmedWorker;
 
-            if (!fiscalResult.Success)
+            await ExecuteOperationAsync("Mijenjam status računa...", "HR MARK IMPOSSIBLE", async () =>
             {
-                ShowMessage("Fiskalizacija računa", fiscalResult.ErrorMessage ?? "Promjena statusa računa nije uspjela.");
-                return;
-            }
+                FiscalResult fiscalResult = await viewModel.MarkImpossibleAsync(confirmedWorker);
 
-            ShowMessage(
-                "Fiskalizacija računa",
-                "Dalji pokušaji fiskalizacije ovog računa su prekinuti.");
+                if (!fiscalResult.Success)
+                {
+                    ShowMessage("Fiskalizacija računa", fiscalResult.ErrorMessage ?? "Promjena statusa računa nije uspjela.");
+                    return;
+                }
 
+                ShowMessage("Fiskalizacija računa", "Dalji pokušaji fiskalizacije ovog računa su prekinuti.");
 
-
-
-
-            await viewModel.LoadReceiptsAsync(selectedReceipt);
+                await viewModel.LoadReceiptsAsync(selectedReceipt);
+            });
         }
 
         // ============================================================
         // MESSAGE BOX
         // ============================================================
 
-        private static void ShowMessage(string title, string message)
+        private void ShowMessage(string title, string message)
         {
+            OperationOverlay.Visibility = Visibility.Collapsed;
+
             var myMessageBox = new MyMessageBox
             {
                 WindowStartupLocation = WindowStartupLocation.CenterScreen
@@ -316,7 +339,11 @@ namespace Caupo.Views
 
             myMessageBox.MessageTitle.Text = title;
             myMessageBox.MessageText.Text = message;
+
             myMessageBox.ShowDialog();
+
+            if (_operationInProgress)
+                OperationOverlay.Visibility = Visibility.Visible;
         }
 
         // ============================================================

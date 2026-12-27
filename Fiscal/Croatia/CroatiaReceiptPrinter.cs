@@ -22,7 +22,8 @@ namespace Caupo.Fiscal.Croatia
             _settings = settings;
         }
 
-        public async Task<bool> PrintAsync(FiscalRequest request, CroatiaBuiltInvoice builtInvoice, CroatiaFiscalizationResponse fiscalization, CancellationToken cancellationToken = default)
+        public async Task<bool> PrintAsync(FiscalRequest request, CroatiaBuiltInvoice builtInvoice,
+            CroatiaFiscalizationResponse fiscalization, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -69,7 +70,8 @@ namespace Caupo.Fiscal.Croatia
             }
         }
 
-        public async Task<bool> PrintStornoAsync(FiscalRequest request, CroatiaBuiltInvoice builtInvoice, CroatiaFiscalizationResponse fiscalization, string originalReceiptNumber, CancellationToken cancellationToken = default)
+        public async Task<bool> PrintStornoAsync(FiscalRequest request, CroatiaBuiltInvoice builtInvoice,
+            CroatiaFiscalizationResponse fiscalization, string originalReceiptNumber, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -115,7 +117,8 @@ namespace Caupo.Fiscal.Croatia
             }
         }
 
-        public async Task<bool> ReprintAsync(FiscalRequest request, CroatiaBuiltInvoice builtInvoice, CroatiaFiscalizationResponse fiscalization, CancellationToken cancellationToken = default)
+        public async Task<bool> ReprintAsync(FiscalRequest request, CroatiaBuiltInvoice builtInvoice,
+            CroatiaFiscalizationResponse fiscalization, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -139,7 +142,8 @@ namespace Caupo.Fiscal.Croatia
             }
         }
 
-        private void DrawReceipt(PrintPageEventArgs e, FiscalRequest request, CroatiaBuiltInvoice builtInvoice, CroatiaFiscalizationResponse fiscalization, IReadOnlyDictionary<int, decimal?> taxRates, string? originalReceiptNumber = null)
+        private void DrawReceipt(PrintPageEventArgs e, FiscalRequest request, CroatiaBuiltInvoice builtInvoice,
+            CroatiaFiscalizationResponse fiscalization, IReadOnlyDictionary<int, decimal?> taxRates, string? originalReceiptNumber = null)
         {
             Graphics? g = e.Graphics;
 
@@ -192,11 +196,19 @@ namespace Caupo.Fiscal.Croatia
 
             DrawSeparator(g, left, width, ref y);
 
+            bool isR1 = builtInvoice.Buyer != null && !builtInvoice.Buyer.IsCitizen;
+           
+
             if (!string.IsNullOrWhiteSpace(originalReceiptNumber))
             {
-                DrawCentered(g, "STORNO RAČUN", titleFont, left, width, ref y, lineHeight + 2);
+                DrawCentered(g, isR1 ? "STORNO RAČUN R1" : "STORNO RAČUN", titleFont, left, width, ref y, lineHeight + 2);
                 DrawSeparator(g, left, width, ref y);
                 DrawLeftRight(g, "Stornirani račun:", originalReceiptNumber, normal, bold, left, width, ref y, lineHeight);
+            }
+            else if (isR1)
+            {
+                DrawCentered(g, "RAČUN R1", titleFont, left, width, ref y, lineHeight + 2);
+                DrawSeparator(g, left, width, ref y);
             }
 
             DrawLeftRight(g, "Broj računa:", builtInvoice.ReceiptNumberHr, normal, bold, left, width, ref y, lineHeight);
@@ -205,6 +217,19 @@ namespace Caupo.Fiscal.Croatia
             DrawLeftRight(g, "Izdao:", request.Cashier.Name ?? string.Empty, normal, normal, left, width, ref y, lineHeight);
 
             DrawSeparator(g, left, width, ref y);
+
+            FiscalBuyer? buyer = builtInvoice.Buyer;
+
+            if (buyer != null && !buyer.IsCitizen)
+            {
+                DrawWrappedLine(g, "KUPAC:", bold, left, width, ref y, lineHeight);
+                DrawWrappedLine(g, buyer.Name ?? string.Empty, normal, left, width, ref y, lineHeight);
+                DrawWrappedLine(g, buyer.Address ?? string.Empty, normal, left, width, ref y, lineHeight);
+                DrawWrappedLine(g, buyer.City ?? string.Empty, normal, left, width, ref y, lineHeight);
+                DrawWrappedLine(g, $"OIB: {buyer.TaxId}", normal, left, width, ref y, lineHeight);
+
+                DrawSeparator(g, left, width, ref y);
+            }
 
             DrawItemsHeader(g, bold, left, width, ref y, lineHeight);
 
@@ -304,7 +329,8 @@ namespace Caupo.Fiscal.Croatia
             y += lineHeight;
         }
 
-        private static void DrawItem(Graphics g, RacunStavka item, Font itemFont, Font small, int left, int width, ref int y, int itemLineHeight, int smallLineHeight, IReadOnlyDictionary<int, decimal?> taxRates)
+        private static void DrawItem(Graphics g, RacunStavka item, Font itemFont, Font small, int left, int width,
+            ref int y, int itemLineHeight, int smallLineHeight, IReadOnlyDictionary<int, decimal?> taxRates)
         {
             string name = item.Name ?? string.Empty;
 
@@ -348,7 +374,8 @@ namespace Caupo.Fiscal.Croatia
             y += (int)Math.Ceiling(font.GetHeight(g)) + 5;
         }
 
-        private static void DrawTaxRecap(Graphics g, CroatiaBuiltInvoice builtInvoice, Font bold, Font small, int left, int width, ref int y, int lineHeight)
+        private static void DrawTaxRecap(Graphics g, CroatiaBuiltInvoice builtInvoice, Font bold, Font small,
+            int left, int width, ref int y, int lineHeight)
         {
             g.DrawString("REKAPITULACIJA POREZA", bold, Brushes.Black, left, y);
             y += (int)Math.Ceiling(bold.GetHeight(g)) + 3;
@@ -475,7 +502,8 @@ namespace Caupo.Fiscal.Croatia
             }
         }
 
-        private static void DrawLeftRight(Graphics g, string leftText, string rightText, Font leftFont, Font rightFont, int left, int width, ref int y, int lineHeight)
+        private static void DrawLeftRight(Graphics g, string leftText, string rightText, Font leftFont, Font rightFont,
+            int left, int width, ref int y, int lineHeight)
         {
             g.DrawString(leftText, leftFont, Brushes.Black, left, y);
 

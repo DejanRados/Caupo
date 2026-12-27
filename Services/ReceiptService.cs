@@ -48,8 +48,10 @@ namespace Caupo.Services
             {
                 Name = kupac.Kupac,
                 TaxId = kupac.JIB,
+                VatId = kupac.PDV,
                 Address = kupac.Adresa,
-                City = kupac.Mjesto
+                City = kupac.Mjesto,
+                Jbkjs = kupac.JBKJS
             };
 
             return new FiscalRequest
@@ -102,7 +104,7 @@ namespace Caupo.Services
                     throw new FiscalException("Jedan od artikala više nije dostupan.");
 
                 if (!artikl.Cijena.HasValue)
-                    throw new FiscalException($"Artikl '{artikl.Artikl}' nema definisanu cijenu.");
+                    throw new FiscalException("Artikl '{artikl.Artikl}' nema definisanu cijenu.");
 
                 if (artikl.Cijena.Value != item.ExpectedUnitPrice)
                     throw new FiscalException($"Cijena artikla '{artikl.Artikl}' je promijenjena. Osvježite artikle.");

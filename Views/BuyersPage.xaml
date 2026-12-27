@@ -55,23 +55,18 @@
             <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
         </Style>
 
-        <Style x:Key="BuyerGridNumber"
-               TargetType="TextBlock"
-               BasedOn="{StaticResource BuyerGridText}">
+        <Style x:Key="BuyerGridNumber" TargetType="TextBlock" BasedOn="{StaticResource BuyerGridText}">
             <Setter Property="TextAlignment" Value="Right"/>
             <Setter Property="HorizontalAlignment" Value="Stretch"/>
         </Style>
 
-        <Style x:Key="BuyerDataGridRowStyle"
-               TargetType="DataGridRow"
-               BasedOn="{StaticResource {x:Type DataGridRow}}">
+        <Style x:Key="BuyerDataGridRowStyle" TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
             <Setter Property="MinHeight" Value="49"/>
         </Style>
 
     </UserControl.Resources>
 
-    <Grid x:Name="MainContent"
-          Background="{DynamicResource GlobalBackgroundColor}">
+    <Grid x:Name="MainContent" Background="{DynamicResource GlobalBackgroundColor}">
 
         <Grid.RowDefinitions>
             <RowDefinition Height="55"/>
@@ -80,11 +75,11 @@
         </Grid.RowDefinitions>
 
         <!-- ZAGLAVLJE -->
-        <uc:CaupoHeader Grid.Row="0"
-                        Title="Caupo - Kupci"
-                        Close="CloseButton_Click"/>
+
+        <uc:CaupoHeader Grid.Row="0" Title="Caupo - Kupci" Close="CloseButton_Click"/>
 
         <!-- GORNJA KOMANDNA TRAKA -->
+
         <Grid Grid.Row="1" Margin="18,10,18,8">
 
             <Grid.ColumnDefinitions>
@@ -96,108 +91,57 @@
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
-
-            <!-- PRETRAGA I NAVIGACIJA -->
             <Grid Grid.Column="0" Margin="0,0,12,0">
-                <uc:CaupoSearchBar
-                    x:Name="BuyerSearchBar"
-                    SearchText="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                    Suggestions="{Binding SearchSuggestions}"
-                    SuggestionSelected="BuyerSearchBar_SuggestionSelected"
-                    FirstCommand="{Binding FirstBuyerCommand}"
-                    PreviousCommand="{Binding PreviousBuyerCommand}"
-                    NextCommand="{Binding NextBuyerCommand}"
-                    LastCommand="{Binding LastBuyerCommand}"/>
+                <uc:CaupoSearchBar x:Name="BuyerSearchBar"
+                                   SearchText="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                   Suggestions="{Binding SearchSuggestions}"
+                                   SuggestionSelected="BuyerSearchBar_SuggestionSelected"
+                                   FirstCommand="{Binding FirstBuyerCommand}"
+                                   PreviousCommand="{Binding PreviousBuyerCommand}"
+                                   NextCommand="{Binding NextBuyerCommand}"
+                                   LastCommand="{Binding LastBuyerCommand}"/>
             </Grid>
 
-
-            <!-- DODAJ -->
-            <Button x:Name="BtnAdd"
-                    Grid.Column="2"
-                    Style="{DynamicResource PrimaryButtonStyle}"
-                    Command="{Binding AddBuyerCommand}"
-                    Height="49"
-                    MinWidth="110"
-                    Margin="3">
+            <Button x:Name="BtnAdd" Grid.Column="2" Style="{DynamicResource PrimaryButtonStyle}"
+                    Command="{Binding AddBuyerCommand}" Height="49" MinWidth="110" Margin="3">
                 <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="&#xE710;"
-                               FontFamily="Segoe MDL2 Assets"
-                               FontSize="20"
-                               
-                               VerticalAlignment="Center"
-                               Margin="0,0,8,0"/>
-                    <TextBlock Text="Dodaj"
-                               
-                               VerticalAlignment="Center"/>
+                    <TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="20"
+                               VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <TextBlock Text="Dodaj" VerticalAlignment="Center"/>
                 </StackPanel>
             </Button>
 
-            <!-- IZMIJENI -->
-            <Button x:Name="BtnEdit"
-                    Grid.Column="3"
-                    Style="{DynamicResource PrimaryButtonStyle}"
-                    Command="{Binding EditBuyerCommand}"
-                    Height="49"
-                    MinWidth="110"
-                    Margin="3">
+            <Button x:Name="BtnEdit" Grid.Column="3" Style="{DynamicResource PrimaryButtonStyle}"
+                    Command="{Binding EditBuyerCommand}" Height="49" MinWidth="110" Margin="3">
                 <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="&#xE70F;"
-                               FontFamily="Segoe MDL2 Assets"
-                               FontSize="19"
-                               
-                               VerticalAlignment="Center"
-                               Margin="0,0,8,0"/>
-                    <TextBlock Text="Izmijeni"
-                               
-                               VerticalAlignment="Center"/>
+                    <TextBlock Text="&#xE70F;" FontFamily="Segoe MDL2 Assets" FontSize="19"
+                               VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <TextBlock Text="Izmijeni" VerticalAlignment="Center"/>
                 </StackPanel>
             </Button>
 
-            <!-- OBRIŠI -->
-            <Button x:Name="BtnDelete"
-                    Grid.Column="4"
-                    Style="{DynamicResource CancelButtonStyle}"
-                    Command="{Binding DeleteBuyerCommand}"
-                    Height="49"
-                    MinWidth="110"
-                    Margin="3">
+            <Button x:Name="BtnDelete" Grid.Column="4" Style="{DynamicResource CancelButtonStyle}"
+                    Command="{Binding DeleteBuyerCommand}" Height="49" MinWidth="110" Margin="3">
                 <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="&#xE74D;"
-                               FontFamily="Segoe MDL2 Assets"
-                               FontSize="19"
-                              
-                               VerticalAlignment="Center"
-                               Margin="0,0,8,0"/>
-                    <TextBlock Text="Obriši"
-                             
-                               VerticalAlignment="Center"/>
+                    <TextBlock Text="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="19"
+                               VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <TextBlock Text="Obriši" VerticalAlignment="Center"/>
                 </StackPanel>
             </Button>
 
-            <!-- FAKTURA -->
-            <Button x:Name="BtnFaktura"
-                    Grid.Column="5"
-                    Style="{DynamicResource PrimaryButtonStyle}"
-                    Click="BtnFaktura_Click"
-                    Height="49"
-                    MinWidth="120"
-                    Margin="3">
+            <Button x:Name="BtnFaktura" Grid.Column="5" Style="{DynamicResource PrimaryButtonStyle}"
+                    Click="BtnFaktura_Click" Height="49" MinWidth="120" Margin="3">
                 <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="&#xE8A5;"
-                               FontFamily="Segoe MDL2 Assets"
-                               FontSize="19"
-                              
-                               VerticalAlignment="Center"
-                               Margin="0,0,8,0"/>
-                    <TextBlock Text="Faktura"
-                              
-                               VerticalAlignment="Center"/>
+                    <TextBlock Text="&#xE8A5;" FontFamily="Segoe MDL2 Assets" FontSize="19"
+                               VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <TextBlock Text="Faktura" VerticalAlignment="Center"/>
                 </StackPanel>
             </Button>
 
         </Grid>
 
         <!-- GLAVNI SADRŽAJ -->
+
         <Grid Grid.Row="2" Margin="18,2,18,10">
 
             <Grid.ColumnDefinitions>
@@ -208,10 +152,9 @@
                 <ColumnDefinition Width="2*" MinWidth="380"/>
             </Grid.ColumnDefinitions>
 
-            <!-- KARTICA: PODACI KUPCA -->
-            <Border Grid.Column="0"
-                    Style="{StaticResource BuyersCard}"
-                    Padding="16">
+            <!-- PODACI KUPCA -->
+
+            <Border Grid.Column="0" Style="{StaticResource BuyersCard}" Padding="16">
 
                 <Grid DataContext="{Binding SelectedBuyer}">
 
@@ -223,88 +166,75 @@
                         <RowDefinition Height="52"/>
                         <RowDefinition Height="52"/>
                         <RowDefinition Height="52"/>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
 
                     <StackPanel Grid.Row="0">
-                        <TextBlock Text="Odabrani kupac"
-                                   Style="{StaticResource BuyersSectionTitle}"/>
-                        <TextBlock Text="Osnovni podaci kupca"
-                                   Style="{StaticResource BuyersSectionDescription}"
-                                   Margin="0,4,0,0"/>
+                        <TextBlock Text="Odabrani kupac" Style="{StaticResource BuyersSectionTitle}"/>
+                        <TextBlock Text="Osnovni podaci kupca" Style="{StaticResource BuyersSectionDescription}" Margin="0,4,0,0"/>
                     </StackPanel>
 
-                    <!-- NAZIV -->
                     <Grid Grid.Row="2">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="75"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="Naziv"
-                                   Style="{StaticResource BuyerDetailLabel}"/>
-                        <TextBlock Grid.Column="1"
-                                   Text="{Binding Kupac}"
-                                   Style="{StaticResource BuyerDetailValue}"/>
+                        <TextBlock Text="Naziv" Style="{StaticResource BuyerDetailLabel}"/>
+                        <TextBlock Grid.Column="1" Text="{Binding Kupac}" Style="{StaticResource BuyerDetailValue}"/>
                     </Grid>
 
-                    <!-- ADRESA -->
                     <Grid Grid.Row="3">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="75"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="Adresa"
-                                   Style="{StaticResource BuyerDetailLabel}"/>
-                        <TextBlock Grid.Column="1"
-                                   Text="{Binding Adresa}"
-                                   Style="{StaticResource BuyerDetailValue}"/>
+                        <TextBlock Text="Adresa" Style="{StaticResource BuyerDetailLabel}"/>
+                        <TextBlock Grid.Column="1" Text="{Binding Adresa}" Style="{StaticResource BuyerDetailValue}"/>
                     </Grid>
 
-                    <!-- MJESTO -->
                     <Grid Grid.Row="4">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="75"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="Mjesto"
-                                   Style="{StaticResource BuyerDetailLabel}"/>
-                        <TextBlock Grid.Column="1"
-                                   Text="{Binding Mjesto}"
-                                   Style="{StaticResource BuyerDetailValue}"/>
+                        <TextBlock Text="Mjesto" Style="{StaticResource BuyerDetailLabel}"/>
+                        <TextBlock Grid.Column="1" Text="{Binding Mjesto}" Style="{StaticResource BuyerDetailValue}"/>
                     </Grid>
 
-                    <!-- JIB -->
                     <Grid Grid.Row="5">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="75"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="JIB"
-                                   Style="{StaticResource BuyerDetailLabel}"/>
-                        <TextBlock Grid.Column="1"
-                                   Text="{Binding JIB}"
-                                   Style="{StaticResource BuyerDetailValue}"/>
+                        <TextBlock x:Name="TaxIdDetailLabel" Text="JIB" Style="{StaticResource BuyerDetailLabel}"/>
+                        <TextBlock Grid.Column="1" Text="{Binding JIB}" Style="{StaticResource BuyerDetailValue}"/>
                     </Grid>
 
-                    <!-- PDV -->
                     <Grid Grid.Row="6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="75"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="PDV"
-                                   Style="{StaticResource BuyerDetailLabel}"/>
-                        <TextBlock Grid.Column="1"
-                                   Text="{Binding PDV}"
-                                   Style="{StaticResource BuyerDetailValue}"/>
+                        <TextBlock Text="PDV" Style="{StaticResource BuyerDetailLabel}"/>
+                        <TextBlock Grid.Column="1" Text="{Binding PDV}" Style="{StaticResource BuyerDetailValue}"/>
+                    </Grid>
+
+                    <Grid x:Name="JbkjsDetails" Grid.Row="7" Height="52" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="75"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="JBKJS" Style="{StaticResource BuyerDetailLabel}"/>
+                        <TextBlock Grid.Column="1" Text="{Binding JBKJS}" Style="{StaticResource BuyerDetailValue}"/>
                     </Grid>
 
                 </Grid>
             </Border>
 
-            <!-- KARTICA: LISTA KUPACA -->
-            <Border Grid.Column="2"
-                    Style="{StaticResource BuyersCard}">
+            <!-- LISTA KUPACA -->
+
+            <Border Grid.Column="2" Style="{StaticResource BuyersCard}">
 
                 <Grid>
                     <Grid.RowDefinitions>
@@ -319,55 +249,36 @@
                         </Grid.ColumnDefinitions>
 
                         <StackPanel Margin="4,0,0,0">
-                            <TextBlock Text="Kupci"
-                                       Style="{StaticResource BuyersSectionTitle}"/>
-                            <TextBlock Text="Pregled evidentiranih kupaca"
-                                       Style="{StaticResource BuyersSectionDescription}"
-                                       Margin="0,4,0,0"/>
+                            <TextBlock Text="Kupci" Style="{StaticResource BuyersSectionTitle}"/>
+                            <TextBlock Text="Pregled evidentiranih kupaca" Style="{StaticResource BuyersSectionDescription}" Margin="0,4,0,0"/>
                         </StackPanel>
 
-                        <Border Grid.Column="1"
-                                BorderBrush="#555555"
-                                BorderThickness="1"
-                                CornerRadius="6"
-                                Padding="12,6"
-                                VerticalAlignment="Center">
+                        <Border Grid.Column="1" BorderBrush="#555555" BorderThickness="1"
+                                CornerRadius="6" Padding="12,6" VerticalAlignment="Center">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="Kupaca: "
-                                           FontSize="13"
-                                           />
-                                <TextBlock Text="{Binding BuyersFilter.Count}"
-                                           FontSize="13"
-                                           FontWeight="SemiBold"
-                                           />
+                                <TextBlock Text="Kupaca: " FontSize="13"/>
+                                <TextBlock Text="{Binding BuyersFilter.Count}" FontSize="13" FontWeight="SemiBold"/>
                             </StackPanel>
                         </Border>
                     </Grid>
 
-
-
-
-
-
-
                     <DataGrid x:Name="ListaKupaca" Grid.Row="1" Margin="0,5"
-          ItemsSource="{Binding BuyersFilter}" SelectedItem="{Binding SelectedBuyer, Mode=TwoWay}"
-          SelectionChanged="ListaKupaca_SelectionChanged"
-          AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column"
-          CanUserAddRows="False" CanUserDeleteRows="False" CanUserResizeRows="False" CanUserSortColumns="False"
-          GridLinesVisibility="None" Background="Transparent" BorderThickness="0"
-          
-          HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
-          SelectionMode="Single" SelectionUnit="FullRow"
-          RowHeight="70" ColumnHeaderHeight="45" ClipToBounds="True"
-          RowStyle="{StaticResource BuyerDataGridRowStyle}">
+                              ItemsSource="{Binding BuyersFilter}" SelectedItem="{Binding SelectedBuyer, Mode=TwoWay}"
+                              SelectionChanged="ListaKupaca_SelectionChanged"
+                              AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column"
+                              CanUserAddRows="False" CanUserDeleteRows="False" CanUserResizeRows="False" CanUserSortColumns="False"
+                              GridLinesVisibility="None" Background="Transparent" BorderThickness="0"
+                              HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                              SelectionMode="Single" SelectionUnit="FullRow"
+                              RowHeight="70" ColumnHeaderHeight="45" ClipToBounds="True"
+                              RowStyle="{StaticResource BuyerDataGridRowStyle}">
 
                         <DataGrid.Resources>
                             <Style TargetType="ScrollBar" BasedOn="{StaticResource WideVerticalScrollBar}"/>
                         </DataGrid.Resources>
 
                         <DataGrid.Columns>
-                            <!-- NAZIV KUPCA I ADRESA -->
+
                             <DataGridTemplateColumn Header="Kupac / Mjesto" Width="2.5*">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
@@ -378,18 +289,15 @@
                                             </Grid.RowDefinitions>
 
                                             <TextBlock Grid.Row="0" Text="{Binding Kupac}" FontSize="14" FontWeight="SemiBold"
-                                    TextTrimming="CharacterEllipsis"
-                                   VerticalAlignment="Center" ToolTip="{Binding Kupac}"/>
+                                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding Kupac}"/>
 
                                             <TextBlock Grid.Row="1" Text="{Binding Mjesto}" FontSize="11" Opacity="0.75"
-                                    TextTrimming="CharacterEllipsis"
-                                   VerticalAlignment="Center" ToolTip="{Binding Mjesto}"/>
+                                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding Mjesto}"/>
                                         </Grid>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
 
-                            <!-- MJESTO -->
                             <DataGridTemplateColumn Header="Adresa" Width="1.7*">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
@@ -398,17 +306,17 @@
                                                 <RowDefinition Height="2*"/>
                                                 <RowDefinition Height="1*"/>
                                             </Grid.RowDefinitions>
-                                            <TextBlock Grid.Row="0" Text="" FontSize="11"     VerticalAlignment="Center" />
-                                            <TextBlock Grid.Row="1" Text="{Binding Adresa}" FontSize="10" Opacity="0.75" TextWrapping="Wrap"
-                                    TextTrimming="CharacterEllipsis"
-                                   VerticalAlignment="Center" ToolTip="{Binding Adresa}"/>
+
+                                            <TextBlock Grid.Row="0" Text="" FontSize="11" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Row="1" Text="{Binding Adresa}" FontSize="10" Opacity="0.75"
+                                                       TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                                       VerticalAlignment="Center" ToolTip="{Binding Adresa}"/>
                                         </Grid>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
 
-                            <!-- JIB -->
-                            <DataGridTemplateColumn Header="JIB" Width="1.25*">
+                            <DataGridTemplateColumn x:Name="TaxIdColumn" Header="JIB" Width="1.25*">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <Grid Margin="7,5">
@@ -416,16 +324,15 @@
                                                 <RowDefinition Height="2*"/>
                                                 <RowDefinition Height="1*"/>
                                             </Grid.RowDefinitions>
-                                            <TextBlock Grid.Row="0" Text="" FontSize="10"     VerticalAlignment="Center" />
+
+                                            <TextBlock Grid.Row="0" Text="" FontSize="10" VerticalAlignment="Center"/>
                                             <TextBlock Grid.Row="1" Text="{Binding JIB}" FontSize="10" Opacity="0.75"
-                                    TextTrimming="CharacterEllipsis"
-                                   VerticalAlignment="Center" ToolTip="{Binding JIB}"/>
+                                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding JIB}"/>
                                         </Grid>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
 
-                            <!-- PDV -->
                             <DataGridTemplateColumn Header="PDV" Width="1.25*">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
@@ -434,26 +341,24 @@
                                                 <RowDefinition Height="2*"/>
                                                 <RowDefinition Height="1*"/>
                                             </Grid.RowDefinitions>
-                                            <TextBlock Grid.Row="0" Text="" FontSize="11"     VerticalAlignment="Center" />
-                                            <TextBlock Grid.Row="1" Text="{Binding PDV}" FontSize="10" Opacity="0.75"  TextTrimming="CharacterEllipsis"       VerticalAlignment="Center" ToolTip="{Binding PDV}"/>
+
+                                            <TextBlock Grid.Row="0" Text="" FontSize="11" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Row="1" Text="{Binding PDV}" FontSize="10" Opacity="0.75"
+                                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding PDV}"/>
                                         </Grid>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
+
                         </DataGrid.Columns>
                     </DataGrid>
-
-
-
-
-
 
                 </Grid>
             </Border>
 
-            <!-- KARTICA: RAČUNI KUPCA -->
-            <Border Grid.Column="4"
-                    Style="{StaticResource BuyersCard}">
+            <!-- RAČUNI KUPCA -->
+
+            <Border Grid.Column="4" Style="{StaticResource BuyersCard}">
 
                 <Grid>
                     <Grid.RowDefinitions>
@@ -468,115 +373,72 @@
                         </Grid.ColumnDefinitions>
 
                         <StackPanel Margin="4,0,0,0">
-                            <TextBlock Text="Računi kupca"
-                                       Style="{StaticResource BuyersSectionTitle}"/>
-                            <TextBlock Text="Pregled računa odabranog kupca"
-                                       Style="{StaticResource BuyersSectionDescription}"
-                                       Margin="0,4,0,0"/>
+                            <TextBlock Text="Računi kupca" Style="{StaticResource BuyersSectionTitle}"/>
+                            <TextBlock Text="Pregled računa odabranog kupca" Style="{StaticResource BuyersSectionDescription}" Margin="0,4,0,0"/>
                         </StackPanel>
 
-                        <Border Grid.Column="1"
-                                BorderBrush="#555555"
-                                BorderThickness="1"
-                                CornerRadius="6"
-                                Padding="12,6"
-                                VerticalAlignment="Center">
+                        <Border Grid.Column="1" BorderBrush="#555555" BorderThickness="1"
+                                CornerRadius="6" Padding="12,6" VerticalAlignment="Center">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="Računa: "
-                                           FontSize="13"
-                                           />
-                                <TextBlock Text="{Binding Receipts.Count}"
-                                           FontSize="13"
-                                           FontWeight="SemiBold"
-                                           />
+                                <TextBlock Text="Računa: " FontSize="13"/>
+                                <TextBlock Text="{Binding Receipts.Count}" FontSize="13" FontWeight="SemiBold"/>
                             </StackPanel>
                         </Border>
                     </Grid>
 
-                    <DataGrid x:Name="ListaRacuna"
-                              Grid.Row="1"
-                              Margin="0,5"
-                              ItemsSource="{Binding Receipts}"
-                              SelectedItem="{Binding SelectedReceipt, Mode=TwoWay}"
+                    <DataGrid x:Name="ListaRacuna" Grid.Row="1" Margin="0,5"
+                              ItemsSource="{Binding Receipts}" SelectedItem="{Binding SelectedReceipt, Mode=TwoWay}"
                               SelectionChanged="ListaRacuna_SelectionChanged"
-                              AutoGenerateColumns="False"
-                              IsReadOnly="True"
-                              HeadersVisibility="Column"
-                              CanUserAddRows="False"
-                              CanUserDeleteRows="False"
-                              CanUserResizeRows="False"
-                              CanUserSortColumns="True"
-                              GridLinesVisibility="None"
-                              Background="Transparent"
-                              BorderThickness="0"
-                              
-                              HorizontalScrollBarVisibility="Disabled"
-                              ScrollViewer.VerticalScrollBarVisibility="Auto"
-                              SelectionMode="Single"
-                              SelectionUnit="FullRow"
-                              RowHeight="49"
-                              ColumnHeaderHeight="45"
-                              ClipToBounds="True"
+                              AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column"
+                              CanUserAddRows="False" CanUserDeleteRows="False" CanUserResizeRows="False" CanUserSortColumns="True"
+                              GridLinesVisibility="None" Background="Transparent" BorderThickness="0"
+                              HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                              SelectionMode="Single" SelectionUnit="FullRow"
+                              RowHeight="49" ColumnHeaderHeight="45" ClipToBounds="True"
                               RowStyle="{StaticResource BuyerDataGridRowStyle}">
 
                         <DataGrid.Resources>
-                            <Style TargetType="ScrollBar"
-                                   BasedOn="{StaticResource WideVerticalScrollBar}"/>
+                            <Style TargetType="ScrollBar" BasedOn="{StaticResource WideVerticalScrollBar}"/>
                         </DataGrid.Resources>
 
                         <DataGrid.Columns>
 
-                            <DataGridTemplateColumn Header="Br. rač."
-                                                    Width="0.8*"
-                                                    SortMemberPath="BrojRacuna">
+                            <DataGridTemplateColumn Header="Br. rač." Width="0.8*" SortMemberPath="BrojRacuna">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{Binding BrojRacuna}"
-                                                   Style="{StaticResource BuyerGridText}"/>
+                                        <TextBlock Text="{Binding BrojRacuna}" Style="{StaticResource BuyerGridText}"/>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
 
-                            <DataGridTemplateColumn Header="Datum"
-                                                    Width="1.5*"
-                                                    SortMemberPath="Datum">
+                            <DataGridTemplateColumn Header="Datum" Width="1.5*" SortMemberPath="Datum">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{Binding Datum, StringFormat={}{0:dd.MM.yyyy HH:mm}}"
-                                                   Style="{StaticResource BuyerGridText}"/>
+                                        <TextBlock Text="{Binding Datum, StringFormat={}{0:dd.MM.yyyy HH:mm}}" Style="{StaticResource BuyerGridText}"/>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
 
-                            <DataGridTemplateColumn Header="Izdao"
-                                                    Width="1.2*"
-                                                    SortMemberPath="RadnikName">
+                            <DataGridTemplateColumn Header="Izdao" Width="1.2*" SortMemberPath="RadnikName">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{Binding RadnikName}"
-                                                   Style="{StaticResource BuyerGridText}"/>
+                                        <TextBlock Text="{Binding RadnikName}" Style="{StaticResource BuyerGridText}"/>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
 
-                            <DataGridTemplateColumn Header="BF"
-                                                    Width="1.2*"
-                                                    SortMemberPath="BrojFiskalnogRacuna">
+                            <DataGridTemplateColumn Header="BF" Width="1.2*" SortMemberPath="BrojFiskalnogRacuna">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{Binding BrojFiskalnogRacuna}"
-                                                   Style="{StaticResource BuyerGridText}"/>
+                                        <TextBlock Text="{Binding BrojFiskalnogRacuna}" Style="{StaticResource BuyerGridText}"/>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
 
-                            <DataGridTemplateColumn Header="Iznos"
-                                                    Width="1*"
-                                                    SortMemberPath="Iznos">
+                            <DataGridTemplateColumn Header="Iznos" Width="1*" SortMemberPath="Iznos">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{Binding Iznos, StringFormat={}{0:N2}}"
-                                                   Style="{StaticResource BuyerGridNumber}"/>
+                                        <TextBlock Text="{Binding Iznos, StringFormat={}{0:N2}}" Style="{StaticResource BuyerGridNumber}"/>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>

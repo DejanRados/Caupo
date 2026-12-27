@@ -828,22 +828,25 @@ namespace Caupo.Data
             public int IdKuhinje { get; set; }
             public string? Note { get; set; }
         }
-        [Table ("tblKupci")]
+
+
+        [Table("tblKupci")]
         public class TblKupci : INotifyPropertyChanged
         {
             [Key]
-            [DatabaseGenerated (DatabaseGeneratedOption.Identity)]
+            [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
             public int IdKupca { get; set; }
+
             private string? kupac;
             public string? Kupac
             {
                 get => kupac;
                 set
                 {
-                    if(kupac != value)
+                    if (kupac != value)
                     {
                         kupac = value;
-                        OnPropertyChanged (nameof (Kupac));
+                        OnPropertyChanged(nameof(Kupac));
                     }
                 }
             }
@@ -854,10 +857,10 @@ namespace Caupo.Data
                 get => adresa;
                 set
                 {
-                    if(adresa != value)
+                    if (adresa != value)
                     {
                         adresa = value;
-                        OnPropertyChanged (nameof (Adresa));
+                        OnPropertyChanged(nameof(Adresa));
                     }
                 }
             }
@@ -868,10 +871,10 @@ namespace Caupo.Data
                 get => mjesto;
                 set
                 {
-                    if(mjesto != value)
+                    if (mjesto != value)
                     {
                         mjesto = value;
-                        OnPropertyChanged (nameof (Mjesto));
+                        OnPropertyChanged(nameof(Mjesto));
                     }
                 }
             }
@@ -882,10 +885,10 @@ namespace Caupo.Data
                 get => pdv;
                 set
                 {
-                    if(pdv != value)
+                    if (pdv != value)
                     {
                         pdv = value;
-                        OnPropertyChanged (nameof (PDV));
+                        OnPropertyChanged(nameof(PDV));
                     }
                 }
             }
@@ -896,14 +899,27 @@ namespace Caupo.Data
                 get => jib;
                 set
                 {
-                    if(jib != value)
+                    if (jib != value)
                     {
                         jib = value;
-                        OnPropertyChanged (nameof (JIB));
+                        OnPropertyChanged(nameof(JIB));
                     }
                 }
             }
 
+            private string? jbkjs;
+            public string? JBKJS
+            {
+                get => jbkjs;
+                set
+                {
+                    if (jbkjs != value)
+                    {
+                        jbkjs = value;
+                        OnPropertyChanged(nameof(JBKJS));
+                    }
+                }
+            }
 
             public override string ToString()
             {
@@ -911,10 +927,11 @@ namespace Caupo.Data
             }
 
             public event PropertyChangedEventHandler? PropertyChanged;
+
             protected void OnPropertyChanged(string name) =>
-                PropertyChanged?.Invoke (this, new PropertyChangedEventArgs (name));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
         }
-        [Table ("tblKupciNarudzba")]
+
         public class TblKupciNarudzba
         {
             [Key]
@@ -1204,80 +1221,87 @@ namespace Caupo.Data
             protected void OnPropertyChanged(string propertyName) =>
                 PropertyChanged?.Invoke (this, new PropertyChangedEventArgs (propertyName));
         }
-       
-        [Table ("tblRacuni")]
+
+        [Table("tblRacuni")]
         public class TblRacuni : INotifyPropertyChanged
         {
             [Key]
-            [DatabaseGenerated (DatabaseGeneratedOption.Identity)]
+            [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
             public int BrojRacuna { get; set; }
+
             public DateTime Datum { get; set; }
             public DateTime? DatumFiskalnogDokumenta { get; set; }
+
             public string? Kupac { get; set; }
+            public string? KupacId { get; set; }
+            public string? KupacAdresa { get; set; }
+            public string? KupacMjesto { get; set; }
+            public string? KupacPDV { get; set; }
+
             public int NacinPlacanja { get; set; }
             public decimal? PorezNaPotrosnjuStopa { get; set; }
 
             [NotMapped]
             [JsonIgnore]
-            public string? NacinPlacanjaName
+            public string? NacinPlacanjaName => NacinPlacanja switch
             {
-                get
-                {
-                    return NacinPlacanja switch
-                    {
-                        0 => "Gotovinski",
-                        1 => "Kartica",
-                        2 => "Ček",
-                        3 => "Virman",
-                        _ => ""
-                    };
-                }
-            }
+                0 => "Gotovinski",
+                1 => "Kartica",
+                2 => "Ček",
+                3 => "Virman",
+                _ => ""
+            };
+
             public string? BrojFiskalnogRacuna { get; set; }
             public string? Radnik { get; set; }
+
             [NotMapped]
             public string? RadnikName { get; set; }
+
             public string? Fiskalizovan { get; set; } = "NE";
             public string? TipRacuna { get; set; }
 
             private string? reklamiran = "NE";
+
             public string? Reklamiran
             {
                 get => reklamiran;
                 set
                 {
-                    if(reklamiran != value)
+                    if (reklamiran != value)
                     {
                         reklamiran = value;
-                        OnPropertyChanged (nameof (Reklamiran));
-                        OnPropertyChanged (nameof (IsReklamiran));
+                        OnPropertyChanged(nameof(Reklamiran));
+                        OnPropertyChanged(nameof(IsReklamiran));
                     }
                 }
             }
+
             [NotMapped]
             public bool IsReklamiran => Reklamiran == "DA";
+
             public string? BrojRefundRacuna { get; set; }
             public DateTime? DatumRefundRacuna { get; set; }
-
             public string? Fakturisan { get; set; } = "NE";
 
-            public string? Jir { get; set; } 
+            public string? Jir { get; set; }
             public string? Zki { get; set; }
             public string? BrojRacunaHr { get; set; }
-
             public string? BrojacFiskalnogRacuna { get; set; }
             public string? FiskalniVerificationUrl { get; set; }
+
+            [JsonIgnore]
+            public string? FiskalniJournal { get; set; }
+
+            [JsonIgnore]
+            public string? RefundJournal { get; set; }
+
             [NotMapped]
             [JsonIgnore]
             public decimal? Iznos { get; set; }
-            [NotMapped]
-            [JsonIgnore]
-            public string? KupacId { get; set; }
-
 
             public event PropertyChangedEventHandler? PropertyChanged;
-            protected void OnPropertyChanged(string name) =>
-                PropertyChanged?.Invoke (this, new PropertyChangedEventArgs (name));
+            protected void OnPropertyChanged(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
         }
 
         [Table ("tblRadnici")]

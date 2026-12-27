@@ -31,6 +31,8 @@ namespace Caupo.Fiscal.Croatia
             if (request.Items == null || request.Items.Count == 0)
                 throw new FiscalException("Račun nema stavki.");
 
+            FiscalBuyer? buyer = PrepareBuyer(request.Buyer, request.PaymentType);
+
             DateTime issueDateTime = DateTime.Now;
 
             var taxes = await _taxCalculator.CalculateAsync(request.Items, cancellationToken);
@@ -61,7 +63,8 @@ namespace Caupo.Fiscal.Croatia
                 Pdv = vat.Length > 0 ? vat : null,
                 Pnp = consumptionTax.Length > 0 ? consumptionTax : null,
                 USustPdv = _settings.IsVatRegistered,
-                NacinPlac = CroatiaPaymentMapper.ToMaes(request.PaymentType)
+                NacinPlac = CroatiaPaymentMapper.ToMaes(request.PaymentType),
+                OibPrimateljaRacuna = buyer?.TaxId
             };
 
             string receiptNumberHr = $"{localReceiptNumber}/{_settings.BusinessPremise}/{_settings.CashRegister}";
@@ -73,7 +76,8 @@ namespace Caupo.Fiscal.Croatia
                 ReceiptNumberHr = receiptNumberHr,
                 IssueDateTime = issueDateTime,
                 Taxes = taxes,
-                TotalAmount = request.TotalAmount
+                TotalAmount = request.TotalAmount,
+                Buyer = buyer
             };
         }
 
@@ -93,6 +97,8 @@ namespace Caupo.Fiscal.Croatia
             if (string.IsNullOrWhiteSpace(workerOib))
                 throw new FiscalException("Radnik koji radi storno nema upisan OIB.");
 
+            FiscalBuyer? buyer = FiscalBuyer.FromReceipt(originalReceipt);
+
             decimal pnpRate = originalReceipt.PorezNaPotrosnjuStopa ?? 0m;
 
             IReadOnlyList<CroatiaTaxSummary> originalTaxes =
@@ -108,11 +114,8 @@ namespace Caupo.Fiscal.Croatia
                 })
                 .ToList();
 
-            var vat = stornoTaxes.Where(x => !x.IsConsumptionTax)
-                .Select(CroatiaTaxCalculator.ToMaesTax).ToArray();
-
-            var consumptionTax = stornoTaxes.Where(x => x.IsConsumptionTax)
-                .Select(CroatiaTaxCalculator.ToMaesTax).ToArray();
+            var vat = stornoTaxes.Where(x => !x.IsConsumptionTax).Select(CroatiaTaxCalculator.ToMaesTax).ToArray();
+            var consumptionTax = stornoTaxes.Where(x => x.IsConsumptionTax).Select(CroatiaTaxCalculator.ToMaesTax).ToArray();
 
             OznakaSlijednostiType sequence =
                 string.Equals(_settings.SequenceSetting, "Poslovni prostor", StringComparison.OrdinalIgnoreCase) ||
@@ -142,7 +145,8 @@ namespace Caupo.Fiscal.Croatia
                 Pdv = vat.Length > 0 ? vat : null,
                 Pnp = consumptionTax.Length > 0 ? consumptionTax : null,
                 USustPdv = _settings.IsVatRegistered,
-                NacinPlac = CroatiaPaymentMapper.ToMaes((FiscalPaymentType)originalReceipt.NacinPlacanja)
+                NacinPlac = CroatiaPaymentMapper.ToMaes((FiscalPaymentType)originalReceipt.NacinPlacanja),
+                OibPrimateljaRacuna = buyer?.TaxId
             };
 
             string receiptNumberHr = $"{newLocalReceiptNumber}/{_settings.BusinessPremise}/{_settings.CashRegister}";
@@ -154,7 +158,8 @@ namespace Caupo.Fiscal.Croatia
                 ReceiptNumberHr = receiptNumberHr,
                 IssueDateTime = issueDateTime,
                 Taxes = stornoTaxes,
-                TotalAmount = stornoTotal
+                TotalAmount = stornoTotal,
+                Buyer = buyer
             };
         }
 
@@ -179,6 +184,8 @@ namespace Caupo.Fiscal.Croatia
 
             if (!int.TryParse(receipt.Radnik, out int workerId))
                 throw new FiscalException($"Neispravan ID radnika na računu {receipt.BrojRacuna}.");
+
+            FiscalBuyer? buyer = FiscalBuyer.FromReceipt(receipt);
 
             await using var db = new AppDbContext();
 
@@ -239,11 +246,8 @@ namespace Caupo.Fiscal.Croatia
                 taxes = await _taxCalculator.CalculateFromStoredItemsAsync(items, pnpRate, cancellationToken);
             }
 
-            var vat = taxes.Where(x => !x.IsConsumptionTax)
-                .Select(CroatiaTaxCalculator.ToMaesTax).ToArray();
-
-            var consumptionTax = taxes.Where(x => x.IsConsumptionTax)
-                .Select(CroatiaTaxCalculator.ToMaesTax).ToArray();
+            var vat = taxes.Where(x => !x.IsConsumptionTax).Select(CroatiaTaxCalculator.ToMaesTax).ToArray();
+            var consumptionTax = taxes.Where(x => x.IsConsumptionTax).Select(CroatiaTaxCalculator.ToMaesTax).ToArray();
 
             OznakaSlijednostiType sequence =
                 string.Equals(_settings.SequenceSetting, "Poslovni prostor", StringComparison.OrdinalIgnoreCase) ||
@@ -274,7 +278,8 @@ namespace Caupo.Fiscal.Croatia
                 Pnp = consumptionTax.Length > 0 ? consumptionTax : null,
                 USustPdv = _settings.IsVatRegistered,
                 NacinPlac = CroatiaPaymentMapper.ToMaes((FiscalPaymentType)receipt.NacinPlacanja),
-                ZastKod = receipt.Zki
+                ZastKod = receipt.Zki,
+                OibPrimateljaRacuna = buyer?.TaxId
             };
 
             return new CroatiaBuiltInvoice
@@ -284,8 +289,57 @@ namespace Caupo.Fiscal.Croatia
                 ReceiptNumberHr = receipt.BrojRacunaHr,
                 IssueDateTime = receipt.Datum,
                 Taxes = taxes,
-                TotalAmount = totalAmount
+                TotalAmount = totalAmount,
+                Buyer = buyer
             };
+        }
+
+        private static FiscalBuyer? PrepareBuyer(FiscalBuyer? buyer, FiscalPaymentType paymentType)
+        {
+            if (buyer == null || buyer.IsCitizen)
+                return null;
+
+            if (paymentType != FiscalPaymentType.Cash && paymentType != FiscalPaymentType.Card)
+                throw new FiscalException("Račun na pravno lice može se izdati ovim postupkom samo za plaćanje gotovinom ili karticom.");
+
+            string oib = buyer.TaxId?.Trim() ?? string.Empty;
+
+            if (!IsValidOib(oib))
+                throw new FiscalException($"Kupac {buyer.Name} nema ispravan OIB.");
+
+            if (string.IsNullOrWhiteSpace(buyer.Address) || string.IsNullOrWhiteSpace(buyer.City))
+                throw new FiscalException($"Kupac {buyer.Name} nema upisanu adresu ili mjesto.");
+
+            return new FiscalBuyer
+            {
+                Name = buyer.Name,
+                TaxId = oib,
+                VatId = buyer.VatId,
+                Address = buyer.Address,
+                City = buyer.City
+            };
+        }
+
+        private static bool IsValidOib(string oib)
+        {
+            if (oib.Length != 11 || oib.Any(c => c < '0' || c > '9'))
+                return false;
+
+            int value = 10;
+
+            for (int i = 0; i < 10; i++)
+            {
+                value = (value + oib[i] - '0') % 10;
+
+                if (value == 0)
+                    value = 10;
+
+                value = value * 2 % 11;
+            }
+
+            int checkDigit = (11 - value) % 10;
+
+            return checkDigit == oib[10] - '0';
         }
     }
 }

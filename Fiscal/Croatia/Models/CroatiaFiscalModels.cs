@@ -1,3 +1,4 @@
+using Caupo.Fiscal.Common;
 using MAES.Fiskal;
 
 namespace Caupo.Fiscal.Croatia.Models
@@ -18,6 +19,7 @@ namespace Caupo.Fiscal.Croatia.Models
         public DateTime IssueDateTime { get; init; }
         public IReadOnlyList<CroatiaTaxSummary> Taxes { get; init; } = Array.Empty<CroatiaTaxSummary>();
         public decimal TotalAmount { get; init; }
+        public FiscalBuyer? Buyer { get; init; }
     }
 
     public sealed class CroatiaFiscalizationResponse

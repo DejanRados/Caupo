@@ -13,6 +13,8 @@ namespace Caupo.Fiscal.Serbia.Models
         public string VerificationUrl { get; init; } = string.Empty;
 
         public string Cashier { get; init; } = string.Empty;
+        public string? BuyerId { get; init; }
+
         public FiscalPaymentType PaymentType { get; init; }
         public decimal TotalAmount { get; init; }
 

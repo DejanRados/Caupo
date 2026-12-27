@@ -1,5 +1,4 @@
-﻿
-using Caupo.Data;
+﻿using Caupo.Data;
 using Caupo.Helpers;
 using Caupo.Properties;
 using Caupo.ViewModels;
@@ -23,6 +22,8 @@ namespace Caupo.Views
         private readonly BuyersViewModel _viewModel;
         private bool _initialized;
 
+        private static bool IsSerbia => string.Equals(Settings.Default.Country, "Srbija", StringComparison.OrdinalIgnoreCase);
+
         public BuyersPage()
         {
             InitializeComponent();
@@ -32,17 +33,18 @@ namespace Caupo.Views
 
             _viewModel.OpenBuyerPopupRequested += OpenBuyerPopup;
             _viewModel.ConfirmDeleteRequested += ShowDeletePopup;
-           
         }
 
         // ============================================================
         // UČITAVANJE
         // ============================================================
 
-        private async void UserControl_Loaded(
-            object sender,
-            RoutedEventArgs e)
+        private async void UserControl_Loaded(object sender, RoutedEventArgs e)
         {
+            TaxIdDetailLabel.Text = IsSerbia ? "PIB" : "JIB";
+            TaxIdColumn.Header = IsSerbia ? "PIB" : "JIB";
+            JbkjsDetails.Visibility = IsSerbia ? Visibility.Visible : Visibility.Collapsed;
+
             if (_initialized)
                 return;
 
@@ -54,10 +56,7 @@ namespace Caupo.Views
         // PRETRAGA KUPACA
         // ============================================================
 
-
-        private void BuyerSearchBar_SuggestionSelected(
-            object? sender,
-            Caupo.UserControls.SearchSuggestionSelectedEventArgs e)
+        private void BuyerSearchBar_SuggestionSelected(object? sender, Caupo.UserControls.SearchSuggestionSelectedEventArgs e)
         {
             if (e.Suggestion.Item is not TblKupci buyer)
                 return;
@@ -71,14 +70,11 @@ namespace Caupo.Views
                 ListaKupaca.ScrollIntoView(buyer);
         }
 
-
         // ============================================================
         // ODABIR KUPCA IZ DATAGRIDA
         // ============================================================
 
-        private void ListaKupaca_SelectionChanged(
-            object sender,
-            SelectionChangedEventArgs e)
+        private void ListaKupaca_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (ListaKupaca.SelectedItem is TblKupci selectedBuyer)
             {
@@ -91,9 +87,7 @@ namespace Caupo.Views
         // ODABIR RAČUNA
         // ============================================================
 
-        private void ListaRacuna_SelectionChanged(
-            object sender,
-            SelectionChangedEventArgs e)
+        private void ListaRacuna_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (ListaRacuna.SelectedItem is TblRacuni selectedReceipt)
             {
@@ -121,8 +115,7 @@ namespace Caupo.Views
                 };
 
                 myMessageBox.MessageTitle.Text = "POTVRDA BRISANJA";
-                myMessageBox.MessageText.Text =
-                    $"Da li ste sigurni da želite obrisati kupca:\n{buyerName}?";
+                myMessageBox.MessageText.Text = $"Da li ste sigurni da želite obrisati kupca:\n{buyerName}?";
 
                 myMessageBox.ShowDialog();
 
@@ -181,9 +174,7 @@ namespace Caupo.Views
         // ZATVARANJE STRANICE
         // ============================================================
 
-        private void CloseButton_Click(
-            object sender,
-            RoutedEventArgs e)
+        private void CloseButton_Click(object sender, RoutedEventArgs e)
         {
             var page = new HomePage
             {
@@ -225,19 +216,35 @@ namespace Caupo.Views
             using var workbook = new XLWorkbook();
             var sheet = workbook.Worksheets.Add("Kupci");
 
-            string[] headers = { "ID", "Kupac", "Adresa", "Mjesto", "JIB", "PDV" };
+            bool isSerbia = IsSerbia;
+
+            string[] headers = isSerbia
+                ? new[] { "ID", "Kupac", "Adresa", "Mjesto", "PIB", "PDV", "JBKJS" }
+                : new[] { "ID", "Kupac", "Adresa", "Mjesto", "JIB", "PDV" };
+
             for (int column = 0; column < headers.Length; column++)
                 sheet.Cell(1, column + 1).Value = headers[column];
 
+            sheet.Column(5).Style.NumberFormat.Format = "@";
+            sheet.Column(6).Style.NumberFormat.Format = "@";
+
+            if (isSerbia)
+                sheet.Column(7).Style.NumberFormat.Format = "@";
+
             int row = 2;
+
             foreach (var buyer in _viewModel.Buyers)
             {
                 sheet.Cell(row, 1).Value = buyer.IdKupca;
                 sheet.Cell(row, 2).Value = buyer.Kupac ?? string.Empty;
                 sheet.Cell(row, 3).Value = buyer.Adresa ?? string.Empty;
                 sheet.Cell(row, 4).Value = buyer.Mjesto ?? string.Empty;
-                sheet.Cell(row, 5).Value = buyer.JIB?.ToString() ?? string.Empty;
-                sheet.Cell(row, 6).Value = buyer.PDV?.ToString() ?? string.Empty;
+                sheet.Cell(row, 5).Value = buyer.JIB ?? string.Empty;
+                sheet.Cell(row, 6).Value = buyer.PDV ?? string.Empty;
+
+                if (isSerbia)
+                    sheet.Cell(row, 7).Value = buyer.JBKJS ?? string.Empty;
+
                 row++;
             }
 
@@ -273,10 +280,14 @@ namespace Caupo.Views
             using var workbook = new XLWorkbook(excelFilePath);
             var sheet = workbook.Worksheets.First();
 
+            bool importJbkjs = IsSerbia &&
+                string.Equals(sheet.Cell(1, 7).GetString().Trim(), "JBKJS", StringComparison.OrdinalIgnoreCase);
+
             var rows = sheet.RowsUsed().Skip(1).ToList();
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             using var db = new AppDbContext();
+
             foreach (var name in await db.Kupci.Select(x => x.Kupac).ToListAsync())
             {
                 if (!string.IsNullOrWhiteSpace(name))
@@ -284,19 +295,38 @@ namespace Caupo.Views
             }
 
             var newBuyers = new List<TblKupci>();
+
             foreach (var row in rows)
             {
                 string name = row.Cell(2).GetString().Trim();
+
                 if (string.IsNullOrWhiteSpace(name) || !names.Add(name))
                     continue;
+
+                string jib = row.Cell(5).GetString().Trim();
+                string? jbkjs = importJbkjs ? row.Cell(7).GetString().Trim() : null;
+
+                if (!string.IsNullOrWhiteSpace(jbkjs))
+                {
+                    if (jbkjs.Length != 5 || !jbkjs.All(c => c >= '0' && c <= '9'))
+                        throw new InvalidOperationException($"Kupac '{name}', Excel red {row.RowNumber()}: JBKJS mora sadržavati tačno pet cifara.");
+
+                    string pib = jib.StartsWith("10:", StringComparison.Ordinal) ? jib[3..] : jib;
+
+                    if (pib.Length != 9 || !pib.All(c => c >= '0' && c <= '9'))
+                        throw new InvalidOperationException($"Kupac '{name}', Excel red {row.RowNumber()}: za JBKJS je potreban devetocifreni PIB.");
+
+                    jib = pib;
+                }
 
                 newBuyers.Add(new TblKupci
                 {
                     Kupac = name,
                     Adresa = row.Cell(3).GetString().Trim(),
                     Mjesto = row.Cell(4).GetString().Trim(),
-                    JIB = row.Cell(5).GetString().Trim(),
-                    PDV = row.Cell(6).GetString().Trim()
+                    JIB = jib,
+                    PDV = row.Cell(6).GetString().Trim(),
+                    JBKJS = string.IsNullOrWhiteSpace(jbkjs) ? null : jbkjs
                 });
             }
 
@@ -315,11 +345,11 @@ namespace Caupo.Views
             {
                 WindowStartupLocation = WindowStartupLocation.CenterScreen
             };
+
             popup.MessageTitle.Text = title;
             popup.MessageText.Text = message;
             popup.ShowDialog();
         }
-
 
         // ============================================================
         // LOGO FIRME
@@ -347,9 +377,7 @@ namespace Caupo.Views
         // ŠTAMPANJE FAKTURE
         // ============================================================
 
-        private void BtnFaktura_Click(
-            object sender,
-            RoutedEventArgs e)
+        private void BtnFaktura_Click(object sender, RoutedEventArgs e)
         {
             if (_viewModel.SelectedReceipt == null ||
                 _viewModel.SelectedBuyer == null ||

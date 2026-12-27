@@ -17,26 +17,30 @@ namespace Caupo.Fiscal.Serbia
             return (max ?? 0) + 1;
         }
 
-        public async Task<int> SaveAsync(
-            FiscalRequest request,
-            SerbiaInvoiceRequest invoice,
-            SerbiaInvoiceResponse response,
-            CancellationToken cancellationToken = default)
+        public async Task<int> SaveAsync(FiscalRequest request, SerbiaInvoiceRequest invoice,
+            SerbiaInvoiceResponse response, CancellationToken cancellationToken = default)
         {
             await using var db = new AppDbContext();
             await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
             try
             {
+                bool isBusinessBuyer = request.Buyer != null && !request.Buyer.IsCitizen;
+
                 var racun = new TblRacuni
                 {
                     Datum = response.SdcDateTime?.LocalDateTime ?? DateTime.Now,
                     DatumFiskalnogDokumenta = invoice.DateAndTimeOfIssue.LocalDateTime,
-                    Kupac = request.Buyer == null || request.Buyer.IsCitizen ? "Gradjani" : request.Buyer.Name,
+                    Kupac = isBusinessBuyer ? request.Buyer!.Name : "Gradjani",
+                    KupacId = isBusinessBuyer ? invoice.BuyerId : null,
+                    KupacAdresa = isBusinessBuyer ? request.Buyer!.Address : null,
+                    KupacMjesto = isBusinessBuyer ? request.Buyer!.City : null,
+                    KupacPDV = isBusinessBuyer ? request.Buyer!.VatId : null,
                     NacinPlacanja = (int)request.PaymentType,
                     BrojFiskalnogRacuna = response.InvoiceNumber,
                     BrojacFiskalnogRacuna = response.InvoiceCounter,
                     FiskalniVerificationUrl = response.VerificationUrl,
+                    FiskalniJournal = response.Journal,
                     Radnik = request.Cashier.Id.Value.ToString(),
                     Fiskalizovan = "DA",
                     Iznos = request.TotalAmount
@@ -77,9 +81,7 @@ namespace Caupo.Fiscal.Serbia
             }
         }
 
-        public async Task MarkRefundedAsync(
-            FiscalRequest request,
-            SerbiaInvoiceResponse response,
+        public async Task MarkRefundedAsync(FiscalRequest request, SerbiaInvoiceResponse response,
             CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(request.ReferentDocumentNumber))
@@ -91,8 +93,7 @@ namespace Caupo.Fiscal.Serbia
             try
             {
                 var racun = await db.Racuni.FirstOrDefaultAsync(
-                    x => x.BrojFiskalnogRacuna == request.ReferentDocumentNumber,
-                    cancellationToken);
+                    x => x.BrojFiskalnogRacuna == request.ReferentDocumentNumber, cancellationToken);
 
                 if (racun == null)
                     throw new FiscalException($"Originalni račun {request.ReferentDocumentNumber} nije pronađen u lokalnoj bazi.");
@@ -102,6 +103,7 @@ namespace Caupo.Fiscal.Serbia
                 racun.BrojRacunaHr = response.InvoiceCounter;
                 racun.DatumRefundRacuna = response.SdcDateTime?.LocalDateTime ?? DateTime.Now;
                 racun.Jir = response.VerificationUrl;
+                racun.RefundJournal = response.Journal;
 
                 await db.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
