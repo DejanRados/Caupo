@@ -26,6 +26,13 @@ namespace Caupo.Views
         public KasaPage()
         {
             InitializeComponent();
+
+            if (string.Equals(Properties.Settings.Default.Country, "Hrvatska", StringComparison.OrdinalIgnoreCase))
+            {
+                var cek = (ComboBoxItem)cmbNacinPlacanja.Items[(int)FiscalPaymentType.Check];
+                cek.IsEnabled = false;
+                cek.Visibility = Visibility.Collapsed;
+            }
            
             VirtualKeyboardManager.EnterPressed += VirtualKeyboard_EnterPressed;
             Unloaded += KasaPage_Unloaded;
@@ -231,6 +238,11 @@ namespace Caupo.Views
                     ShowMessage("GREŠKA", result.ErrorMessage ?? "Račun nije izdan.");
                     return;
                 }
+
+                cmbNacinPlacanja.SelectedIndex = (int)FiscalPaymentType.Cash;
+                viewModel.SelectedKupac = viewModel.Kupci.FirstOrDefault(k =>
+                    string.Equals(k.Kupac?.Trim(), "Gradjani", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(k.Kupac?.Trim(), "Građani", StringComparison.OrdinalIgnoreCase));
 
                 if (!string.IsNullOrWhiteSpace(fiscal.Warning))
                     ShowMessage("UPOZORENJE", fiscal.Warning);

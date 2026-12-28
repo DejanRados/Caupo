@@ -31,17 +31,17 @@ namespace Caupo.Fiscal.Serbia
 
             foreach (var item in request.Items)
             {
-                if (string.IsNullOrWhiteSpace(item.Name))
+                if (string.IsNullOrWhiteSpace(item.Naziv))
                     throw new FiscalException("Stavka računa nema naziv.");
 
                 decimal quantity = item.Quantity ?? 0m;
                 decimal unitPrice = item.UnitPrice ?? 0m;
 
                 if (quantity <= 0m)
-                    throw new FiscalException($"Artikal '{item.Name}' ima neispravnu količinu.");
+                    throw new FiscalException($"Artikal '{item.Naziv}' ima neispravnu količinu.");
 
                 if (unitPrice < 0m)
-                    throw new FiscalException($"Artikal '{item.Name}' ima neispravnu cijenu.");
+                    throw new FiscalException($"Artikal '{item.Naziv}' ima neispravnu cijenu.");
 
                 string label = await _taxMapper.GetLabelAsync(item.PoreskaStopa, activeRates, cancellationToken);
 
@@ -49,7 +49,7 @@ namespace Caupo.Fiscal.Serbia
 
                 items.Add(new SerbiaInvoiceItem
                 {
-                    Name = item.Name.Trim(),
+                    Name = item.Naziv.Trim(),
                     Quantity = quantity,
                     UnitPrice = unitPrice,
                     Labels = new List<string> { label },
@@ -131,7 +131,7 @@ namespace Caupo.Fiscal.Serbia
                 return $"10:{pib}";
 
             if (!IsDigits(jbkjs, 5))
-                throw new FiscalException($"Kupac '{buyer.Name}' nema ispravan petocifreni JBKJS.");
+                throw new FiscalException($"Kupac '{buyer.Name}' ima neispravan petocifreni JBKJS.");
 
             return $"12:{pib}:{jbkjs}";
         }

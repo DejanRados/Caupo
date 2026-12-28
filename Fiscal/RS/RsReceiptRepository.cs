@@ -17,43 +17,35 @@ namespace Caupo.Fiscal.RS
             return (max ?? 0) + 1;
         }
 
-        public async Task<int> SaveAsync(
-            FiscalRequest request,
-            RsBuiltInvoice builtInvoice,
-            RsFiscalResponse fiscalResponse,
-            CancellationToken cancellationToken = default)
+        public async Task<int> SaveAsync(FiscalRequest request, RsBuiltInvoice builtInvoice, RsFiscalResponse fiscalResponse, CancellationToken cancellationToken = default)
         {
             await using var db = new AppDbContext();
-
             await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
             try
             {
-                string buyer = request.Buyer == null || request.Buyer.IsCitizen
-                    ? "Gradjani"
-                    : request.Buyer.Name ?? "Gradjani";
-
-               
+                var buyer = request.Buyer is { IsCitizen: false } ? request.Buyer : null;
 
                 var receipt = new TblRacuni
                 {
                     Datum = fiscalResponse.SdcDateTime ?? builtInvoice.IssueDateTime,
                     DatumFiskalnogDokumenta = builtInvoice.IssueDateTime,
-
-                    Kupac = buyer,
-
+                    Kupac = buyer?.Name ?? "Gradjani",
+                    KupacId = builtInvoice.Envelope.InvoiceRequest.BuyerId,
+                    KupacAdresa = buyer?.Address,
+                    KupacMjesto = buyer?.City,
+                    KupacPDV = buyer?.VatId,
                     NacinPlacanja = (int)request.PaymentType,
-
                     BrojFiskalnogRacuna = fiscalResponse.FiscalReceiptNumber,
                     BrojacFiskalnogRacuna = fiscalResponse.TotalCounter,
                     FiskalniVerificationUrl = fiscalResponse.VerificationUrl,
+                    FiskalniJournal = fiscalResponse.Journal,
                     Radnik = request.Cashier.Id.Value.ToString(),
                     Fiskalizovan = fiscalResponse.Fiscalized ? "DA" : "NE",
                     Iznos = request.TotalAmount
                 };
 
                 await db.Racuni.AddAsync(receipt, cancellationToken);
-
                 await db.SaveChangesAsync(cancellationToken);
 
                 foreach (var item in request.Items)
@@ -61,25 +53,15 @@ namespace Caupo.Fiscal.RS
                     var row = new TblRacunStavka
                     {
                         BrojRacuna = receipt.BrojRacuna,
-
                         Artikl = item.Name,
-
                         Sifra = item.Sifra,
-
                         IdArtikla = item.ArtiklId.Value,
-
                         Kolicina = item.Quantity ?? 0m,
-
                         Cijena = item.UnitPrice,
-
                         PoreskaStopa = item.PoreskaStopa,
-
                         JedinicaMjere = item.JedinicaMjere,
-
                         VrstaArtikla = item.Proizvod,
-
                         Koktel = item.Koktel,
-
                         ArtiklNormativ = item.Naziv
                     };
 
@@ -87,7 +69,6 @@ namespace Caupo.Fiscal.RS
                 }
 
                 await db.SaveChangesAsync(cancellationToken);
-
                 await transaction.CommitAsync(cancellationToken);
 
                 return receipt.BrojRacuna;
@@ -118,6 +99,7 @@ namespace Caupo.Fiscal.RS
                 receipt.BrojRefundRacuna = fiscalResponse.FiscalReceiptNumber;
                 receipt.BrojRacunaHr = fiscalResponse.TotalCounter;
                 receipt.Jir = fiscalResponse.VerificationUrl;
+                receipt.RefundJournal = fiscalResponse.Journal;
                 receipt.DatumRefundRacuna = fiscalResponse.SdcDateTime ?? DateTime.Now;
 
                 await db.SaveChangesAsync(cancellationToken);

@@ -98,19 +98,7 @@ namespace Caupo.ViewModels
         // DOZVOLJENE OPERACIJE
         // ============================================================
 
-        public bool CanReprint
-        {
-            get
-            {
-                if (SelectedReceipt == null || !IsFiscalized)
-                    return false;
-
-                if (IsSerbia || IsRs)
-                    return UsesExternalPrinter;
-
-                return IsCroatia;
-            }
-        }
+        public bool CanReprint =>  IsCroatia && SelectedReceipt != null && IsFiscalized;
 
         public bool CanIssueCopy
         {
@@ -371,10 +359,10 @@ namespace Caupo.ViewModels
 
                     StavkeRacuna.Add(new RacunStavka
                     {
-                        Name = item.ArtiklNormativ,
+                        Name = item.Artikl,
                         Sifra = item.Sifra,
                         BrojRacuna = item.BrojRacuna,
-                        Naziv = item.Artikl,
+                        Naziv = item.ArtiklNormativ,
                         UnitPrice = item.Cijena,
                         Proizvod = item.VrstaArtikla,
                         JedinicaMjere = item.JedinicaMjere,
@@ -438,69 +426,13 @@ namespace Caupo.ViewModels
                 if (!IsFiscalized)
                     return FiscalResult.Failed("Račun nije fiskalizovan.");
 
-                if (!IsSerbia && StavkeRacuna.Count == 0)
+                if (!CanReprint)
+                    return FiscalResult.Failed("Za dodatni primjerak računa koristite Duplikat.");
+
+                if (StavkeRacuna.Count == 0)
                     return FiscalResult.Failed("Odabrani račun nema stavki.");
 
-                if (IsCroatia)
-                    return await PonovoStampajHrvatskaAsync();
-
-                if (IsSerbia)
-                {
-                    if (!UsesExternalPrinter)
-                        return FiscalResult.Failed("Ponovni ispis nije dostupan kada L-PFR štampa fiskalni račun. Koristite fiskalnu kopiju računa.");
-
-                    if (string.Equals(SelectedReceipt.Reklamiran, "DA", StringComparison.OrdinalIgnoreCase) &&
-                        !string.IsNullOrWhiteSpace(SelectedReceipt.BrojRefundRacuna))
-                    {
-                        var popup = new YesNoPopup
-                        {
-                            Owner = Application.Current.MainWindow,
-                            PopupTitle = "Ponovni ispis",
-                            PopupMessage = "Koji dokument želite ponovo odštampati?",
-                            CancelText = "Originalni račun",
-                            ConfirmText = "Refund račun"
-                        };
-
-                        bool? result = popup.ShowDialog();
-
-                        if (result == true)
-                            return await PonovoStampajSrbijaRefundAsync();
-
-                        return await PonovoStampajSrbijaAsync();
-                    }
-
-                    return await PonovoStampajSrbijaAsync();
-                }
-
-                if (IsRs)
-                {
-                    if (!UsesExternalPrinter)
-                        return FiscalResult.Failed("Ponovni ispis nije dostupan kada LPFR štampa fiskalni račun. Koristite fiskalnu kopiju računa.");
-
-                    if (string.Equals(SelectedReceipt.Reklamiran, "DA", StringComparison.OrdinalIgnoreCase) &&
-                        !string.IsNullOrWhiteSpace(SelectedReceipt.BrojRefundRacuna))
-                    {
-                        var popup = new YesNoPopup
-                        {
-                            Owner = Application.Current.MainWindow,
-                            PopupTitle = "Ponovni ispis",
-                            PopupMessage = "Koji dokument želite ponovo odštampati?",
-                            CancelText = "Originalni račun",
-                            ConfirmText = "Refund račun"
-                        };
-
-                        bool? result = popup.ShowDialog();
-
-                        if (result == true)
-                            return await PonovoStampajRsRefundAsync();
-
-                        return await PonovoStampajRsAsync();
-                    }
-
-                    return await PonovoStampajRsAsync();
-                }
-
-                return FiscalResult.Failed("Ponovna štampa trenutno nije dostupna za odabranu državu.");
+                return await PonovoStampajHrvatskaAsync();
             }
             catch (Exception ex)
             {
@@ -1105,7 +1037,95 @@ namespace Caupo.ViewModels
 
         private async Task<FiscalResult> StornirajRacunSrbijaAsync()
         {
-            return await IzdajPostojeciRacunAsync("Normal", "Refund");
+            var receipt = SelectedReceipt;
+            if (receipt == null)
+                return FiscalResult.Failed("Nije odabran račun.");
+
+            try
+            {
+                var payment = MapPaymentType(receipt.NacinPlacanja);
+                bool povrat = false;
+
+                if (payment is FiscalPaymentType.Card or FiscalPaymentType.WireTransfer)
+                {
+                    var popup = new YesNoPopup
+                    {
+                        Owner = Application.Current.MainWindow,
+                        PopupTitle = string.Empty,
+                        PopupMessage = "Da li se novac vraća kupcu?",
+                        CancelText = "NE",
+                        ConfirmText = "DA"
+                    };
+
+                    bool kliknutoNe = false;
+                    popup.CancelButton.Click += (_, _) => kliknutoNe = true;
+                    povrat = popup.ShowDialog() == true;
+
+                    if (!povrat && !kliknutoNe)
+                        return FiscalResult.Failed("Storno je otkazan.");
+                }
+
+                FiscalBuyer? buyer;
+
+                if (!povrat)
+                {
+                    string pib = Properties.Settings.Default.JIB?.Trim() ?? string.Empty;
+
+                    if (pib.Length != 9 || pib == "000000000" || pib.Any(c => c < '0' || c > '9'))
+                        return FiscalResult.Failed("Provjerite PIB firme u podešavanjima. PIB mora sadržavati 9 cifara.");
+
+                    buyer = new FiscalBuyer
+                    {
+                        Name = Properties.Settings.Default.Firma?.Trim(),
+                        TaxId = pib
+                    };
+
+                    if (buyer.IsCitizen)
+                        return FiscalResult.Failed("Provjerite naziv firme u podešavanjima.");
+                }
+                else
+                {
+                    buyer = FiscalBuyer.FromReceipt(receipt);
+                    bool isCitizen = new FiscalBuyer { Name = receipt.Kupac }.IsCitizen;
+
+                    if (!isCitizen && buyer == null)
+                        return FiscalResult.Failed("Na originalnom računu nije spremljena fiskalna identifikacija kupca.");
+                }
+
+                if (!ReferenceEquals(receipt, SelectedReceipt) || !CanRefund || StavkeRacuna.Count == 0 ||
+                    StavkeRacuna.Any(x => x.BrojRacuna != receipt.BrojRacuna))
+                    return FiscalResult.Failed("Ponovo odaberite račun za storno.");
+
+                var request = new FiscalRequest
+                {
+                    Items = StavkeRacuna.ToList(),
+                    Buyer = buyer,
+                    Cashier = new FiscalCashier
+                    {
+                        Id = Globals.ulogovaniKorisnik.IdRadnika,
+                        Name = Globals.ulogovaniKorisnik.Radnik,
+                        IdentificationNumber = Globals.ulogovaniKorisnik.IB
+                    },
+                    PaymentType = payment,
+                    TotalAmount = StavkeRacuna.Sum(x => x.TotalAmount ?? 0m),
+                    InvoiceType = "Normal",
+                    TransactionType = "Refund",
+                    ReferentDocumentNumber = receipt.BrojFiskalnogRacuna,
+                    ReferentDocumentDateTime = receipt.Datum
+                };
+
+                var service = FiscalServiceFactory.Create(Country);
+                return await service.IzdajRacunAsync(request);
+            }
+            catch (FiscalDatabaseFatalException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[SRBIJA STORNO] Greška: " + ex);
+                return FiscalResult.Failed(ex.Message);
+            }
         }
 
         private async Task<FiscalResult> StornirajRacunRsAsync()
@@ -1236,27 +1256,70 @@ namespace Caupo.ViewModels
         {
             try
             {
-                if (SelectedReceipt == null)
+                var receipt = SelectedReceipt;
+
+                if (receipt == null)
                     return FiscalResult.Failed("Nije odabran račun.");
 
-                bool isBusinessBuyer = !new FiscalBuyer
+                var payment = MapPaymentType(receipt.NacinPlacanja);
+
+                bool rsRefund = IsRs && invoiceType == "Normal" && transactionType == "Refund";
+                bool useSeller = rsRefund && payment == FiscalPaymentType.Cash;
+
+                if (rsRefund && (payment == FiscalPaymentType.Card || payment == FiscalPaymentType.WireTransfer))
                 {
-                    Name = SelectedReceipt.Kupac
-                }.IsCitizen;
+                    var popup = new YesNoPopup
+                    {
+                        Owner = Application.Current.MainWindow,
+                        PopupTitle = string.Empty,
+                        PopupMessage = "Da li je račun već naplaćen?",
+                        CancelText = "NE",
+                        ConfirmText = "DA"
+                    };
 
-                FiscalBuyer? fiscalBuyer = FiscalBuyer.FromReceipt(SelectedReceipt);
+                    bool clickedNo = false;
 
-                if (isBusinessBuyer && fiscalBuyer == null)
+                    popup.CancelButton.Click += (_, _) => clickedNo = true;
+
+                    if (popup.ShowDialog() != true && !clickedNo)
+                        return FiscalResult.Failed("Storno je otkazan.");
+
+                    useSeller = clickedNo;
+                }
+
+                bool isCitizen = new FiscalBuyer { Name = receipt.Kupac }.IsCitizen;
+                FiscalBuyer? fiscalBuyer = rsRefund && isCitizen ? null : FiscalBuyer.FromReceipt(receipt);
+
+                if (useSeller)
+                {
+                    string jib = Properties.Settings.Default.JIB?.Trim() ?? string.Empty;
+
+                    if (jib.Length != 13 || jib == "0000000000000" || jib.Any(c => c < '0' || c > '9'))
+                        return FiscalResult.Failed("Provjerite JIB firme u podešavanjima. JIB mora sadržavati 13 cifara.");
+
+                    fiscalBuyer = new FiscalBuyer
+                    {
+                        Name = Properties.Settings.Default.Firma?.Trim(),
+                        TaxId = jib
+                    };
+
+                    if (fiscalBuyer.IsCitizen)
+                        return FiscalResult.Failed("Provjerite naziv firme u podešavanjima.");
+                }
+                else if (!isCitizen && fiscalBuyer == null)
                 {
                     if (IsSerbia)
                         return FiscalResult.Failed("Na originalnom računu nije spremljena fiskalna identifikacija kupca.");
 
                     await using var db = new AppDbContext();
 
-                    string nazivKupca = SelectedReceipt.Kupac!;
+                    var query = db.Kupci.AsNoTracking().Where(x => x.Kupac == receipt.Kupac);
+                    var matches = await query.Take(rsRefund ? 2 : 1).ToListAsync();
 
-                    var kupac = await db.Kupci.AsNoTracking()
-                        .FirstOrDefaultAsync(x => x.Kupac == nazivKupca);
+                    if (matches.Count > 1)
+                        return FiscalResult.Failed("Više kupaca ima isti naziv. Nije moguće utvrditi JIB za refundaciju.");
+
+                    var kupac = matches.FirstOrDefault();
 
                     if (kupac != null)
                     {
@@ -1272,6 +1335,12 @@ namespace Caupo.ViewModels
                     }
                 }
 
+                if (rsRefund && !useSeller && !isCitizen && string.IsNullOrWhiteSpace(fiscalBuyer?.TaxId))
+                    return FiscalResult.Failed("Nedostaje JIB kupca za refundaciju.");
+
+                if (!ReferenceEquals(receipt, SelectedReceipt))
+                    return FiscalResult.Failed("Odabrani račun se promijenio. Ponovo odaberite račun.");
+
                 var request = new FiscalRequest
                 {
                     Items = StavkeRacuna.ToList(),
@@ -1282,12 +1351,12 @@ namespace Caupo.ViewModels
                         Name = Globals.ulogovaniKorisnik.Radnik,
                         IdentificationNumber = Globals.ulogovaniKorisnik.IB
                     },
-                    PaymentType = MapPaymentType(SelectedReceipt.NacinPlacanja),
+                    PaymentType = payment,
                     TotalAmount = IznosRacuna ?? 0m,
                     InvoiceType = invoiceType,
                     TransactionType = transactionType,
-                    ReferentDocumentNumber = SelectedReceipt.BrojFiskalnogRacuna,
-                    ReferentDocumentDateTime = SelectedReceipt.Datum
+                    ReferentDocumentNumber = receipt.BrojFiskalnogRacuna,
+                    ReferentDocumentDateTime = receipt.Datum
                 };
 
                 IFiscalService fiscalService = FiscalServiceFactory.Create(Properties.Settings.Default.Country);

@@ -1462,7 +1462,7 @@
 
                                     <Label Content="Eksterni printer" Style="{StaticResource SettingsLabel}" Grid.Row="0" Grid.Column="0"/>
 
-                                    <ComboBox x:Name="cmbSrbijaExterniPrinter" SelectedIndex="{Binding ExterniPrinter, Mode=TwoWay}" Foreground="{DynamicResource GlobalFontColor}" Grid.Row="0" Grid.Column="1" Margin="9,3" Width="150" Height="36" HorizontalAlignment="Left" VerticalContentAlignment="Center">
+                                    <ComboBox x:Name="cmbSrbijaExterniPrinter" IsEnabled="{Binding CanChangeExternalPrinter}" SelectedIndex="{Binding ExterniPrinter, Mode=TwoWay}" Foreground="{DynamicResource GlobalFontColor}" Grid.Row="0" Grid.Column="1" Margin="9,3" Width="150" Height="36" HorizontalAlignment="Left" VerticalContentAlignment="Center">
                                         <ComboBoxItem Content="NE"/>
                                         <ComboBoxItem Content="DA"/>
                                     </ComboBox>

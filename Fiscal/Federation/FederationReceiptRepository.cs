@@ -8,17 +8,11 @@ namespace Caupo.Fiscal.Federation
 {
     public sealed class FederationReceiptRepository
     {
-
-        public async Task<int> GetNextLocalReceiptNumberAsync(
-            CancellationToken cancellationToken = default)
+        public async Task<int> GetNextLocalReceiptNumberAsync(CancellationToken cancellationToken = default)
         {
-            await using var db =
-                new AppDbContext();
+            await using var db = new AppDbContext();
 
-            int? max =
-                await db.Racuni.MaxAsync(
-                    x => (int?)x.BrojRacuna,
-                    cancellationToken);
+            int? max = await db.Racuni.MaxAsync(x => (int?)x.BrojRacuna, cancellationToken);
 
             return (max ?? 0) + 1;
         }
@@ -30,12 +24,16 @@ namespace Caupo.Fiscal.Federation
 
             try
             {
-                string buyer = request.Buyer == null || request.Buyer.IsCitizen ? "Gradjani" : request.Buyer.Name ?? "Gradjani";
+                var buyer = request.Buyer is { IsCitizen: false } ? request.Buyer : null;
 
                 var receipt = new TblRacuni
                 {
                     Datum = builtInvoice.IssueDateTime,
-                    Kupac = buyer,
+                    Kupac = buyer?.Name ?? "Gradjani",
+                    KupacId = buyer?.TaxId,
+                    KupacAdresa = buyer?.Address,
+                    KupacMjesto = buyer?.City,
+                    KupacPDV = buyer?.VatId,
                     NacinPlacanja = (int)request.PaymentType,
                     BrojFiskalnogRacuna = fiscalResponse.FiscalReceiptNumber,
                     Radnik = request.Cashier.Id.Value.ToString(),

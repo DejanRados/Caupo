@@ -27,6 +27,13 @@ namespace Caupo.Views
         {
             InitializeComponent();
 
+            if (string.Equals(Properties.Settings.Default.Country, "Hrvatska", StringComparison.OrdinalIgnoreCase))
+            {
+                var cek = (ComboBoxItem)cmbNacinPlacanja.Items[(int)FiscalPaymentType.Check];
+                cek.IsEnabled = false;
+                cek.Visibility = Visibility.Collapsed;
+            }
+
             this.hasNewItems = hasNewItems;
 
             orderViewModel = new OrderViewModel(idStola, imeStola, sala, stavkeRacuna);

@@ -124,6 +124,8 @@ namespace Caupo.ViewModels
                     OnPropertyChanged(nameof(ShowRS));
                     OnPropertyChanged(nameof(ShowHR));
                     OnPropertyChanged(nameof(ShowSR));
+                    OnPropertyChanged(nameof(CanChangeExternalPrinter));
+                    OnPropertyChanged(nameof(ExterniPrinter));
 
                     if (_settingsLoaded)
                     {
@@ -249,11 +251,14 @@ namespace Caupo.ViewModels
             set => SetProperty(ref _lpfrPin, value);
         }
 
+        public bool CanChangeExternalPrinter =>
+            !ShowSR || string.Equals(SrbijaPfrType?.Trim(), "LPFR", StringComparison.OrdinalIgnoreCase);
+
         private int _externiPrinter;
 
         public int ExterniPrinter
         {
-            get => _externiPrinter;
+            get => CanChangeExternalPrinter ? _externiPrinter : 1;
             set => SetProperty(ref _externiPrinter, value);
         }
 
@@ -364,7 +369,14 @@ namespace Caupo.ViewModels
         public string SrbijaPfrType
         {
             get => _srbijaPfrType;
-            set => SetProperty(ref _srbijaPfrType, value);
+            set
+            {
+                if (SetProperty(ref _srbijaPfrType, value))
+                {
+                    OnPropertyChanged(nameof(CanChangeExternalPrinter));
+                    OnPropertyChanged(nameof(ExterniPrinter));
+                }
+            }
         }
 
 

@@ -18,7 +18,8 @@ namespace Caupo.Fiscal.Serbia
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (!string.Equals(Settings.Default.ExterniPrinter, "DA", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(Settings.Default.SrbijaPfrType?.Trim(), "LPFR", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(Settings.Default.ExterniPrinter, "DA", StringComparison.OrdinalIgnoreCase))
                 return Task.FromResult(true);
 
             if (string.IsNullOrWhiteSpace(response.Journal))

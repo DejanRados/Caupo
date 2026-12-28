@@ -133,7 +133,8 @@ namespace Caupo.Fiscal.Croatia
             {
                 await using var db = new AppDbContext();
 
-                return await db.PoreskeStope.AsNoTracking().ToDictionaryAsync(x => x.IdStope, x => x.Postotak, cancellationToken);
+                return await db.PoreskeStope.AsNoTracking()
+                    .ToDictionaryAsync(x => x.IdStope, x => x.Postotak, cancellationToken);
             }
             catch (Exception ex)
             {
@@ -197,12 +198,12 @@ namespace Caupo.Fiscal.Croatia
             DrawSeparator(g, left, width, ref y);
 
             bool isR1 = builtInvoice.Buyer != null && !builtInvoice.Buyer.IsCitizen;
-           
 
             if (!string.IsNullOrWhiteSpace(originalReceiptNumber))
             {
                 DrawCentered(g, isR1 ? "STORNO RAČUN R1" : "STORNO RAČUN", titleFont, left, width, ref y, lineHeight + 2);
                 DrawSeparator(g, left, width, ref y);
+
                 DrawLeftRight(g, "Stornirani račun:", originalReceiptNumber, normal, bold, left, width, ref y, lineHeight);
             }
             else if (isR1)
@@ -275,7 +276,7 @@ namespace Caupo.Fiscal.Croatia
             if (!fiscalization.Fiscalized)
             {
                 DrawCentered(g, "RAČUN NIJE FISKALIZOVAN", bold, left, width, ref y, lineHeight);
-                DrawCentered(g, "Potrebna je naknadna dostava računa.", small, left, width, ref y, smallLineHeight);
+                DrawCentered(g, "Potrebna je naknadna dostava računa.", small, left, width, ref y, lineHeight);
                 DrawSeparator(g, left, width, ref y);
             }
 
@@ -332,7 +333,7 @@ namespace Caupo.Fiscal.Croatia
         private static void DrawItem(Graphics g, RacunStavka item, Font itemFont, Font small, int left, int width,
             ref int y, int itemLineHeight, int smallLineHeight, IReadOnlyDictionary<int, decimal?> taxRates)
         {
-            string name = item.Name ?? string.Empty;
+            string name = item.Naziv ?? string.Empty;
 
             DrawWrappedLine(g, name, itemFont, left, width, ref y, itemLineHeight);
 
@@ -369,6 +370,7 @@ namespace Caupo.Fiscal.Croatia
             g.DrawString(label, font, Brushes.Black, left, y);
 
             SizeF amountSize = g.MeasureString(amount, font);
+
             g.DrawString(amount, font, Brushes.Black, left + width - amountSize.Width, y);
 
             y += (int)Math.Ceiling(font.GetHeight(g)) + 5;
@@ -397,6 +399,7 @@ namespace Caupo.Fiscal.Croatia
                 decimal total = tax.BaseAmount + tax.TaxAmount;
 
                 g.DrawString($"{tax.Rate:0.##}%", small, Brushes.Black, rateX, y);
+
                 DrawRightAligned(g, tax.BaseAmount.ToString("0.00", CultureInfo.CurrentCulture), small, baseX, y);
                 DrawRightAligned(g, tax.TaxAmount.ToString("0.00", CultureInfo.CurrentCulture), small, taxX, y);
                 DrawRightAligned(g, total.ToString("0.00", CultureInfo.CurrentCulture), small, totalX, y);
@@ -411,11 +414,13 @@ namespace Caupo.Fiscal.Croatia
                 y += 2;
 
                 g.DrawString("POREZ NA POTROŠNJU", bold, Brushes.Black, left, y);
+
                 y += (int)Math.Ceiling(bold.GetHeight(g)) + 3;
 
                 foreach (var tax in consumptionTaxes)
                 {
                     g.DrawString($"{tax.Rate:0.##}%", small, Brushes.Black, rateX, y);
+
                     DrawRightAligned(g, tax.BaseAmount.ToString("0.00", CultureInfo.CurrentCulture), small, baseX, y);
                     DrawRightAligned(g, tax.TaxAmount.ToString("0.00", CultureInfo.CurrentCulture), small, taxX, y);
 

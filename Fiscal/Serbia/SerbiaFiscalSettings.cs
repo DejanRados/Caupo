@@ -69,6 +69,9 @@ namespace Caupo.Fiscal.Serbia
 
             if (string.Equals(PfrType, "VPFR", StringComparison.OrdinalIgnoreCase))
             {
+                if (string.IsNullOrWhiteSpace(Settings.Default.POSPrinter))
+                    throw new InvalidOperationException("Odaberite POS printer za V-PFR.");
+
                 if (string.IsNullOrWhiteSpace(VpfrUrl))
                     throw new InvalidOperationException("Srbija V-PFR URL nije podešen.");
 

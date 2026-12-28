@@ -62,14 +62,14 @@ namespace Caupo.Fiscal.RS
                 decimal price = item.UnitPrice ?? 0m;
 
                 if (quantity <= 0m)
-                    throw new FiscalException($"Neispravna količina za '{item.Name}'.");
+                    throw new FiscalException($"Neispravna količina za '{item.Naziv}'.");
 
                 if (price < 0m)
-                    throw new FiscalException($"Neispravna cijena za '{item.Name}'.");
+                    throw new FiscalException($"Neispravna cijena za '{item.Naziv}'.");
 
                 invoice.Items.Add(new RsInvoiceItem
                 {
-                    Name = item.Name ?? string.Empty,
+                    Name = item.Naziv ?? string.Empty,
                     Quantity = quantity,
                     UnitPrice = price,
                     TotalAmount = RacunStavka.CalculateTotalAmount(quantity, price),

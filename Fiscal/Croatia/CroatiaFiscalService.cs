@@ -8,8 +8,7 @@ using System.Diagnostics;
 
 namespace Caupo.Fiscal.Croatia
 {
-    public sealed class CroatiaFiscalService :
-        IFiscalService
+    public sealed class CroatiaFiscalService : IFiscalService
     {
         public async Task<FiscalResult> IzdajRacunAsync(FiscalRequest request, CancellationToken cancellationToken = default)
         {
@@ -106,6 +105,7 @@ namespace Caupo.Fiscal.Croatia
             try
             {
                 await FiscalDatabaseRetry.ExecuteAsync(() => repository.SaveAsync(request, builtInvoice, fiscalization, cancellationToken), cancellationToken);
+
                 saved = true;
                 DatabaseBackupService.StartBackup(Globals.CurrentDbPath);
             }
@@ -120,13 +120,16 @@ namespace Caupo.Fiscal.Croatia
                     try
                     {
                         await repository.SaveAsync(request, builtInvoice, fiscalization, cancellationToken);
+
                         saved = true;
                         DatabaseBackupService.StartBackup(Globals.CurrentDbPath);
+
                         Debug.WriteLine("[HR] Baza vraćena iz backupa i račun uspješno lokalno spremljen.");
                     }
                     catch (Exception retryEx)
                     {
                         Debug.WriteLine("[HR] DB upis nije uspio ni nakon restorea: " + retryEx);
+
                         postError = AppendError(postError, "Račun je fiskalizovan, baza je vraćena iz backupa, ali račun nije moguće spremiti u lokalnu bazu: " + retryEx.Message);
                     }
                 }
@@ -191,7 +194,8 @@ namespace Caupo.Fiscal.Croatia
 
                 await using var db = new AppDbContext();
 
-                var worker = await db.Radnici.AsNoTracking().FirstOrDefaultAsync(x => x.IdRadnika == workerId, cancellationToken);
+                var worker = await db.Radnici.AsNoTracking()
+                    .FirstOrDefaultAsync(x => x.IdRadnika == workerId, cancellationToken);
 
                 if (worker == null)
                     return FiscalResult.Failed($"Radnik ID {workerId} nije pronađen.");
@@ -201,7 +205,8 @@ namespace Caupo.Fiscal.Croatia
 
                 int newLocalReceiptNumber = await repository.GetNextLocalReceiptNumberAsync(cancellationToken);
 
-                CroatiaBuiltInvoice builtInvoice = await builder.BuildStornoAsync(original.Receipt, original.Items, newLocalReceiptNumber, worker.IB, cancellationToken);
+                CroatiaBuiltInvoice builtInvoice = await builder.BuildStornoAsync(
+                    original.Receipt, original.Items, newLocalReceiptNumber, worker.IB, cancellationToken);
 
                 var client = new CroatiaFiscalClient(settings);
 
@@ -249,9 +254,12 @@ namespace Caupo.Fiscal.Croatia
 
                 try
                 {
-                    await FiscalDatabaseRetry.ExecuteAsync(() => repository.SaveStornoAsync(original.Receipt, original.Items, builtInvoice, fiscalization, workerId, cancellationToken), cancellationToken);
+                    await FiscalDatabaseRetry.ExecuteAsync(
+                        () => repository.SaveStornoAsync(original.Receipt, original.Items, builtInvoice, fiscalization, workerId, cancellationToken),
+                        cancellationToken);
 
                     saved = true;
+
                     DatabaseBackupService.StartBackup(Globals.CurrentDbPath);
 
                     Debug.WriteLine($"[HR STORNO] Storno {builtInvoice.ReceiptNumberHr} uspješno spremljen u bazu.");
@@ -295,6 +303,7 @@ namespace Caupo.Fiscal.Croatia
                         await repository.SaveStornoAsync(original.Receipt, original.Items, builtInvoice, fiscalization, workerId, cancellationToken);
 
                         saved = true;
+
                         DatabaseBackupService.StartBackup(Globals.CurrentDbPath);
 
                         Debug.WriteLine($"[HR STORNO] Baza vraćena iz backupa i storno {builtInvoice.ReceiptNumberHr} uspješno lokalno spremljen.");
@@ -328,6 +337,7 @@ namespace Caupo.Fiscal.Croatia
                         Items = original.Items.Select(x => new RacunStavka
                         {
                             Name = x.Artikl,
+                            Naziv = x.ArtiklNormativ,
                             Quantity = -Math.Abs(x.Kolicina ?? 0m),
                             UnitPrice = x.Cijena ?? 0m,
                             PoreskaStopa = x.PoreskaStopa
@@ -336,7 +346,8 @@ namespace Caupo.Fiscal.Croatia
 
                     var printer = new CroatiaReceiptPrinter(settings);
 
-                    printed = await printer.PrintStornoAsync(printRequest, builtInvoice, fiscalization, original.Receipt.BrojRacunaHr!, cancellationToken);
+                    printed = await printer.PrintStornoAsync(
+                        printRequest, builtInvoice, fiscalization, original.Receipt.BrojRacunaHr!, cancellationToken);
 
                     Debug.WriteLine($"[HR STORNO PRINT] Storno={builtInvoice.ReceiptNumberHr}, Printed={printed}");
                 }
@@ -486,16 +497,12 @@ namespace Caupo.Fiscal.Croatia
             }
         }
 
-        private static string AppendError(
-            string? current,
-            string next)
+        private static string AppendError(string? current, string next)
         {
-            if(string.IsNullOrWhiteSpace(current))
+            if (string.IsNullOrWhiteSpace(current))
                 return next;
 
-            return current +
-                   Environment.NewLine +
-                   next;
+            return current + Environment.NewLine + next;
         }
     }
 }
