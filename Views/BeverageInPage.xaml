@@ -4,46 +4,37 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:uc="clr-namespace:Caupo.UserControls"
+             xmlns:vm="clr-namespace:Caupo.ViewModels"
              mc:Ignorable="d"
              UseLayoutRounding="True"
              Background="{DynamicResource GlobalBackgroundColor}">
 
     <UserControl.Resources>
+        <vm:BindingProxy x:Key="ViewModelProxy" Data="{Binding}"/>
 
-        <!-- KARTICE -->
         <Style x:Key="UlazCard" TargetType="Border">
-            <Setter Property="Background"
-                    Value="{DynamicResource GlobalBackgroundColor}"/>
+            <Setter Property="Background" Value="{DynamicResource GlobalBackgroundColor}"/>
             <Setter Property="BorderBrush" Value="#555555"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="CornerRadius" Value="9"/>
             <Setter Property="Padding" Value="16"/>
         </Style>
 
-
-
-
-        <!-- TEKST U DATAGRIDU -->
         <Style x:Key="UlazGridText" TargetType="TextBlock">
-            <Setter Property="Foreground"
-                    Value="{DynamicResource GlobalFontColor}"/>
+            <Setter Property="Foreground" Value="{DynamicResource GlobalFontColor}"/>
             <Setter Property="FontSize" Value="14"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="Margin" Value="7,0"/>
             <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
         </Style>
 
-        <Style x:Key="UlazGridNumber"
-               TargetType="TextBlock"
-               BasedOn="{StaticResource UlazGridText}">
+        <Style x:Key="UlazGridNumber" TargetType="TextBlock" BasedOn="{StaticResource UlazGridText}">
             <Setter Property="HorizontalAlignment" Value="Right"/>
             <Setter Property="TextAlignment" Value="Right"/>
         </Style>
-
     </UserControl.Resources>
 
     <Grid x:Name="MainContent">
-
         <Grid.RowDefinitions>
             <RowDefinition Height="55"/>
             <RowDefinition Height="78"/>
@@ -52,13 +43,12 @@
         </Grid.RowDefinitions>
 
         <!-- ZAGLAVLJE -->
-        <uc:CaupoHeader Grid.Row="0"
-                        Title="Caupo - Ulaz pića"
-                        Close="CloseButton_Click"/>
+
+        <uc:CaupoHeader Grid.Row="0" Title="Caupo - Ulaz pića" Close="CloseButton_Click"/>
 
         <!-- KOMANDNA TRAKA -->
-        <Grid Grid.Row="1" Margin="18,10,18,8">
 
+        <Grid Grid.Row="1" Margin="18,10,18,8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="532"/>
                 <ColumnDefinition Width="Auto"/>
@@ -70,91 +60,91 @@
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
-            <!-- PRETRAGA I NAVIGACIJA ULAZA -->
-
-            <!-- PRETRAGA I NAVIGACIJA ULAZA -->
             <Grid Grid.Column="0" Margin="0,0,12,0">
-                <uc:CaupoSearchBar
-                x:Name="StockInSearchBar"
-                SearchText="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                Suggestions="{Binding SearchSuggestions}"
-                SuggestionSelected="StockInSearchBar_SuggestionSelected"
-                FirstCommand="{Binding FirstStockInCommand}"
-                PreviousCommand="{Binding PreviousStockInCommand}"
-                NextCommand="{Binding NextStockInCommand}"
-                LastCommand="{Binding LastStockInCommand}"/>
+                <uc:CaupoSearchBar x:Name="StockInSearchBar"
+                                   SearchText="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                   Suggestions="{Binding SearchSuggestions}"
+                                   SuggestionSelected="StockInSearchBar_SuggestionSelected"
+                                   FirstCommand="{Binding FirstStockInCommand}"
+                                   PreviousCommand="{Binding PreviousStockInCommand}"
+                                   NextCommand="{Binding NextStockInCommand}"
+                                   LastCommand="{Binding LastStockInCommand}"/>
             </Grid>
 
+            <!-- NOVI ULAZ -->
 
-            <!-- NOVI -->
-            <Button Grid.Column="3"
-                    Style="{DynamicResource PrimaryButtonStyle}"
+            <Button Grid.Column="3" Style="{DynamicResource PrimaryButtonStyle}"
                     Command="{Binding AddNewStockInCommand}"
-                     Height="49" Margin="3"
-                    ToolTip="Novi ulaz">
-                <TextBlock Text="&#xE710;"
-                           FontFamily="Segoe MDL2 Assets" FontWeight="Bold"
-                           FontSize="24"/>
+                    Height="49" Margin="3" ToolTip="Novi ulaz">
+                <TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets"
+                           FontWeight="Bold" FontSize="24"/>
             </Button>
 
-            <!-- ODBACI 
-            <Button Grid.Column="4"
-                    Style="{DynamicResource SecondaryButtonStyle}"
-                    Command="{Binding DiscardChangesCommand}"
-                    Width="49" Height="49" Margin="3"
-                    ToolTip="Odbaci nespremljene promjene">
-                <TextBlock Text="&#xE72B;"
-                           FontFamily="Segoe MDL2 Assets"
-                           FontSize="21"/>
-            </Button>-->
-
-            <!-- ŠTAMPAJ -->
-            <Button Grid.Column="6"
-                    Style="{DynamicResource SecondaryButtonStyle}"
-                    Command="{Binding PrintStockInCommand}"
-                    Height="49" MinWidth="115" Margin="3">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="&#xE749;"
-                               FontFamily="Segoe MDL2 Assets"
-                               FontSize="19"
-                               VerticalAlignment="Center"
-                               Margin="0,0,9,0"/>
-                    <TextBlock Text="Štampaj"
-                               VerticalAlignment="Center"/>
-                </StackPanel>
+            <!-- ODBACI
+            <Button Grid.Column="4" Style="{DynamicResource SecondaryButtonStyle}"
+                    Command="{Binding DiscardChangesCommand}" Width="49" Height="49"
+                    Margin="3" ToolTip="Odbaci nespremljene promjene">
+                <TextBlock Text="&#xE72B;" FontFamily="Segoe MDL2 Assets" FontSize="21"/>
             </Button>
+            -->
+
+            <!-- ŠTAMPANJE DOKUMENATA -->
+
+            <StackPanel Grid.Column="6" Orientation="Horizontal" VerticalAlignment="Center">
+
+                <Button Style="{DynamicResource PrimaryButtonStyle}"
+                        Command="{Binding PrintStockInCommand}"
+                        Height="49" MinWidth="115" Margin="3"
+                        ToolTip="Štampaj primku robe">
+
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE749;" FontFamily="Segoe MDL2 Assets"
+                                   FontSize="19" VerticalAlignment="Center" Margin="0,0,9,0"/>
+                        <TextBlock Text="Primka" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+
+                <Button Style="{DynamicResource PrimaryButtonStyle}"
+                        Command="{Binding PrintCalculationCommand}"
+                        Visibility="{Binding SupportsCalculation, Converter={StaticResource BooleanToVisibilityConverter}}"
+                        Height="49" MinWidth="130" Margin="3"
+                        ToolTip="Štampaj kalkulaciju cijena">
+
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE749;" FontFamily="Segoe MDL2 Assets"
+                                   FontSize="19" VerticalAlignment="Center" Margin="0,0,9,0"/>
+                        <TextBlock Text="Kalkulacija" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+
+            </StackPanel>
 
             <!-- SPREMI -->
-            <Button Grid.Column="7"
-                    Style="{DynamicResource PrimaryButtonStyle}"
+
+            <Button Grid.Column="7" Style="{DynamicResource PrimaryButtonStyle}"
                     Command="{Binding SaveStockInCommand}"
                     Height="49" MinWidth="125" Margin="3">
+
                 <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="&#xE74E;"
-                               FontFamily="Segoe MDL2 Assets"
-                               FontSize="19"
-                               VerticalAlignment="Center"
-                               Margin="0,0,9,0"/>
-                    <TextBlock Text="Spremi"
-                               FontWeight="SemiBold"
-                               VerticalAlignment="Center"/>
+                    <TextBlock Text="&#xE74E;" FontFamily="Segoe MDL2 Assets"
+                               FontSize="19" VerticalAlignment="Center" Margin="0,0,9,0"/>
+                    <TextBlock Text="Spremi" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 </StackPanel>
             </Button>
-
         </Grid>
 
         <!-- GLAVNI RADNI PROSTOR -->
-        <Grid Grid.Row="2" Margin="18,2,18,10">
 
+        <Grid Grid.Row="2" Margin="18,2,18,10">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="1*" MinWidth="310"/>
                 <ColumnDefinition Width="12"/>
                 <ColumnDefinition Width="2*" MinWidth="570"/>
             </Grid.ColumnDefinitions>
 
-            <!-- LIJEVO -->
-            <Grid Grid.Column="0">
+            <!-- LIJEVA STRANA -->
 
+            <Grid Grid.Column="0">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="12"/>
@@ -162,143 +152,152 @@
                 </Grid.RowDefinitions>
 
                 <!-- PODACI O ULAZU -->
-                <Border Grid.Row="0"
-                        Style="{DynamicResource UlazCard}">
 
+                <Border Grid.Row="0" Style="{DynamicResource UlazCard}">
                     <Grid>
-
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="15"/>
+                            <RowDefinition Height="10"/>
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
-                        <StackPanel Grid.Row="0">
-                            <TextBlock Text="Podaci o ulazu"
-                                       />
-                           
-                        </StackPanel>
+                        <TextBlock Grid.Row="0" Text="Podaci o ulazu"/>
 
-                        <Grid Grid.Row="2">
-
+                        <Grid Grid.Row="2" IsEnabled="{Binding CanEdit}">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="110"/>
+                                <ColumnDefinition Width="120"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
 
                             <Grid.RowDefinitions>
-                                <RowDefinition Height="48"/>
-                                <RowDefinition Height="54"/>
-                                <RowDefinition Height="48"/>
-                                <RowDefinition Height="48"/>
-                                <RowDefinition Height="48"/>
+                                <RowDefinition Height="36"/>
+                                <RowDefinition Height="38"/>
+                                <RowDefinition Height="38"/>
+                                <RowDefinition Height="38"/>
+                                <RowDefinition Height="38"/>
+                                <RowDefinition Height="38"/>
+                                <RowDefinition Height="36"/>
                             </Grid.RowDefinitions>
 
                             <!-- BROJ ULAZA -->
-                            <TextBlock Grid.Row="0" VerticalAlignment="Center"
-                                       Grid.Column="0"
-                                       Text="Broj ulaza:"
-                                       />
 
-                            <Label Grid.Row="0"
-                                   Grid.Column="1"
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Broj ulaza:"
+                                       VerticalAlignment="Center"/>
+
+                            <Label Grid.Row="0" Grid.Column="1"
                                    Content="{Binding SelectedStockIn.BrojUlaza}"
                                    Foreground="{DynamicResource GlobalFontColor}"
-                                   FontSize="17"
-                                   FontWeight="SemiBold"
-                                   VerticalAlignment="Center"
-                                   Padding="6,0"/>
+                                   FontSize="17" FontWeight="SemiBold"
+                                   VerticalAlignment="Center" Padding="6,0"/>
 
-                            <!-- DATUM -->
-                            <TextBlock Grid.Row="1"
-                                       Grid.Column="0"
-                                       Text="Datum:"
+                            <!-- DATUM PRIJEMA ROBE -->
+
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Datum ulaza:"
                                        VerticalAlignment="Center"/>
 
-
-
-                            <DatePicker x:Name="DpDate" Grid.Row="1"
-                                    Grid.Column="1"
-                                            CalendarStyle="{DynamicResource styleCalendar}"
-                                            Language="bs-BA"
-                                            SelectedDate="{Binding SelectedStockIn.Datum, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                            SelectedDateFormat="Short"
-                                            Focusable="False"
-                                           
-                                            BorderThickness="0"
-                                            Background="Transparent"
-                                            Foreground="{DynamicResource GlobalFontColor}"
-                                            HorizontalContentAlignment="Center"
-                                            HorizontalAlignment="Left"
-                                            VerticalContentAlignment="Center"
-                                            FontSize="15">
-
+                            <DatePicker x:Name="DpDate" Grid.Row="1" Grid.Column="1"
+                                        CalendarStyle="{DynamicResource styleCalendar}"
+                                        Language="bs-BA"
+                                        SelectedDate="{Binding SelectedStockIn.Datum, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                        SelectedDateFormat="Short" Focusable="False"
+                                        MinHeight="34" Height="36"
+                                        BorderThickness="0" Background="Transparent"
+                                        Foreground="{DynamicResource GlobalFontColor}"
+                                        HorizontalContentAlignment="Center"
+                                        HorizontalAlignment="Left"
+                                        VerticalContentAlignment="Center" FontSize="15">
                                 <DatePicker.Resources>
-                                    <Style TargetType="DatePickerTextBox" BasedOn="{StaticResource LedgerDatePickerTextBoxStyle}"/>
+                                    <Style TargetType="DatePickerTextBox"
+                                           BasedOn="{StaticResource LedgerDatePickerTextBoxStyle}"/>
                                 </DatePicker.Resources>
-
                             </DatePicker>
 
+                            <!-- DATUM IZRADE DOKUMENTA -->
 
+                            <TextBlock Grid.Row="2" Grid.Column="0" Text="Datum izrade:"
+                                       VerticalAlignment="Center"/>
+
+                            <DatePicker Grid.Row="2" Grid.Column="1"
+                                        CalendarStyle="{DynamicResource styleCalendar}"
+                                        Language="bs-BA"
+                                        SelectedDate="{Binding SelectedStockIn.DatumDokumenta, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                        SelectedDateFormat="Short" Focusable="False"
+                                        MinHeight="34" Height="36"
+                                        BorderThickness="0" Background="Transparent"
+                                        Foreground="{DynamicResource GlobalFontColor}"
+                                        HorizontalContentAlignment="Center"
+                                        HorizontalAlignment="Left"
+                                        VerticalContentAlignment="Center" FontSize="15">
+                                <DatePicker.Resources>
+                                    <Style TargetType="DatePickerTextBox"
+                                           BasedOn="{StaticResource LedgerDatePickerTextBoxStyle}"/>
+                                </DatePicker.Resources>
+                            </DatePicker>
 
                             <!-- DOBAVLJAČ -->
-                            <TextBlock Grid.Row="2"
-                                       Grid.Column="0"
-                                       Text="Dobavljač:"
+
+                            <TextBlock Grid.Row="3" Grid.Column="0" Text="Dobavljač:"
                                        VerticalAlignment="Center"/>
 
-                            <ComboBox Grid.Row="2"
-                                      Grid.Column="1"
+                            <ComboBox Grid.Row="3" Grid.Column="1"
                                       ItemsSource="{Binding Suppliers}"
                                       DisplayMemberPath="Dobavljac"
-                                      SelectedValuePath="Dobavljac"
-                                      SelectedValue="{Binding SelectedStockIn.Dobavljac, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                      Height="36"
-                                      FontSize="14"  MinWidth="350"
-                                      HorizontalAlignment="Left"
-                                      VerticalContentAlignment="Center"
-                                      Margin="0,0,0,5"/>
+                                      SelectedItem="{Binding SelectedSupplier, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                      Height="34" FontSize="14"
+                                      HorizontalAlignment="Stretch"
+                                      VerticalContentAlignment="Center"/>
 
                             <!-- BROJ FAKTURE -->
-                            <TextBlock Grid.Row="3"
-                                       Grid.Column="0"
-                                       Text="Broj fakture:"
+
+                            <TextBlock Grid.Row="4" Grid.Column="0" Text="Broj fakture:"
                                        VerticalAlignment="Center"/>
 
-                            <TextBox Grid.Row="3"
-                                     Grid.Column="1"
-                                     MinWidth="350"
-                                     HorizontalAlignment="Left"
+                            <TextBox Grid.Row="4" Grid.Column="1"
+                                     HorizontalAlignment="Stretch"
+                                     VerticalContentAlignment="Center"
                                      Style="{DynamicResource TextBoxCustom}"
                                      Text="{Binding SelectedStockIn.BrojFakture, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                     Margin="0,0,0,5"/>
+                                     Margin="0,0,0,3"/>
 
-                            <!-- RADNIK -->
-                            <TextBlock Grid.Row="4"
-                                       Grid.Column="0"
-                                       Text="Radnik:"
+                            <!-- DATUM FAKTURE -->
+
+                            <TextBlock Grid.Row="5" Grid.Column="0" Text="Datum fakture:"
                                        VerticalAlignment="Center"/>
 
-                            <Label Grid.Row="4"
-                                   Grid.Column="1"
+                            <DatePicker Grid.Row="5" Grid.Column="1"
+                                        CalendarStyle="{DynamicResource styleCalendar}"
+                                        Language="bs-BA"
+                                        SelectedDate="{Binding SelectedStockIn.DatumFakture, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                        SelectedDateFormat="Short" Focusable="False"
+                                        MinHeight="34" Height="36"
+                                        BorderThickness="0" Background="Transparent"
+                                        Foreground="{DynamicResource GlobalFontColor}"
+                                        HorizontalContentAlignment="Center"
+                                        HorizontalAlignment="Left"
+                                        VerticalContentAlignment="Center" FontSize="15">
+                                <DatePicker.Resources>
+                                    <Style TargetType="DatePickerTextBox"
+                                           BasedOn="{StaticResource LedgerDatePickerTextBoxStyle}"/>
+                                </DatePicker.Resources>
+                            </DatePicker>
+
+                            <!-- RADNIK -->
+
+                            <TextBlock Grid.Row="6" Grid.Column="0" Text="Radnik:"
+                                       VerticalAlignment="Center"/>
+
+                            <Label Grid.Row="6" Grid.Column="1"
                                    Content="{Binding SelectedStockIn.RadnikName}"
                                    Foreground="{DynamicResource GlobalFontColor}"
-                                   FontSize="15"
-                                   VerticalAlignment="Center"
-                                   Padding="6,0"/>
-
+                                   FontSize="15" VerticalAlignment="Center" Padding="6,0"/>
                         </Grid>
-
                     </Grid>
                 </Border>
 
                 <!-- ARTIKLI -->
-                <Border Grid.Row="2"
-                        Style="{DynamicResource UlazCard}"
-                        Padding="12">
 
+                <Border Grid.Row="2" Style="{DynamicResource UlazCard}" Padding="12">
                     <Grid>
-
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="55"/>
@@ -306,107 +305,80 @@
                         </Grid.RowDefinitions>
 
                         <Grid Grid.Row="0" Margin="4,0,4,10">
-
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
 
-                            <TextBlock Text="Artikli"
-                                       Style="{DynamicResource UlazSectionTitle}"/>
+                            <TextBlock Text="Artikli" Style="{DynamicResource UlazSectionTitle}"/>
 
-                            <TextBlock Grid.Column="1"
-                                       Text="Tap za dodavanje"
-                                       FontSize="12"
-                                       Opacity="0.65"
+                            <TextBlock Grid.Column="1" Text="Tap za dodavanje"
+                                       FontSize="12" Opacity="0.65"
                                        Foreground="{DynamicResource GlobalFontColor}"
                                        VerticalAlignment="Center"/>
                         </Grid>
 
                         <!-- PRETRAGA ARTIKALA -->
-                        <Border Grid.Row="1"
-                                BorderBrush="#555555"
-                                BorderThickness="1"
-                                CornerRadius="7"
-                                Height="43"
-                                Margin="3,0,3,8"
-                                Padding="8,0">
+
+                        <Border Grid.Row="1" BorderBrush="#555555" BorderThickness="1"
+                                CornerRadius="7" Height="43" Margin="3,0,3,8" Padding="8,0">
 
                             <DockPanel>
                                 <TextBlock DockPanel.Dock="Left"
-                                           Text="&#xE721;"
-                                           FontFamily="Segoe MDL2 Assets"
-                                           FontSize="18"
-                                           Foreground="{DynamicResource GlobalFontColor}"
-                                           Opacity="0.65"
-                                           VerticalAlignment="Center"
+                                           Text="&#xE721;" FontFamily="Segoe MDL2 Assets"
+                                           FontSize="18" Foreground="{DynamicResource GlobalFontColor}"
+                                           Opacity="0.65" VerticalAlignment="Center"
                                            Margin="3,0,9,0"/>
 
                                 <TextBox x:Name="SearchArticleTextBox"
                                          Style="{DynamicResource TextBoxCustom}"
                                          Text="{Binding SearchArticleText, UpdateSourceTrigger=PropertyChanged}"
-                                         BorderThickness="0"
-                                         ToolTip="Pretraži artikle"
+                                         BorderThickness="0" ToolTip="Pretraži artikle"
                                          VerticalAlignment="Center"/>
                             </DockPanel>
                         </Border>
 
-                        <!-- DATAGRID ARTIKALA -->
-                        <DataGrid x:Name="ListaArikala"
-                                  Grid.Row="2"
+                        <!-- LISTA ARTIKALA -->
+
+                        <DataGrid x:Name="ListaArikala" Grid.Row="2"
                                   ItemsSource="{Binding ArtikliFilter}"
                                   SelectedItem="{Binding SelectedArticle, Mode=TwoWay}"
-                                  Margin="0,3"
-                                  AutoGenerateColumns="False"
-                                  IsReadOnly="True"
-                                  HeadersVisibility="Column"
-                                  CanUserAddRows="False"
-                                  CanUserDeleteRows="False"
-                                  CanUserResizeRows="False"
-                                  CanUserSortColumns="True"
-                                  GridLinesVisibility="None"
-                                  Background="Transparent"
-                                  BorderThickness="0"
-                                  BorderBrush="{DynamicResource GlobalFontColor}"
+                                  Margin="0,3" AutoGenerateColumns="False"
+                                  IsReadOnly="True" HeadersVisibility="Column"
+                                  CanUserAddRows="False" CanUserDeleteRows="False"
+                                  CanUserResizeRows="False" CanUserSortColumns="True"
+                                  GridLinesVisibility="None" Background="Transparent"
+                                  BorderThickness="0" BorderBrush="{DynamicResource GlobalFontColor}"
                                   Foreground="{DynamicResource GlobalFontColor}"
                                   HorizontalScrollBarVisibility="Disabled"
                                   ScrollViewer.VerticalScrollBarVisibility="Auto"
-                                  SelectionMode="Single"
-                                  SelectionUnit="FullRow"
-                                  RowHeight="49"
-                                  ColumnHeaderHeight="45"
-                                  ClipToBounds="True">
+                                  SelectionMode="Single" SelectionUnit="FullRow"
+                                  RowHeight="49" ColumnHeaderHeight="45" ClipToBounds="True">
 
                             <DataGrid.Resources>
-                                <Style TargetType="ScrollBar"  BasedOn="{StaticResource WideVerticalScrollBar}"/>
+                                <Style TargetType="ScrollBar" BasedOn="{StaticResource WideVerticalScrollBar}"/>
                             </DataGrid.Resources>
 
                             <DataGrid.RowStyle>
-                                <Style TargetType="DataGridRow"  BasedOn="{StaticResource {x:Type DataGridRow}}">
+                                <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
                                     <Setter Property="MinHeight" Value="49"/>
-                                    <EventSetter Event="MouseLeftButtonUp"
-                                                 Handler="Artikl_MouseLeftButtonUp"/>
+                                    <EventSetter Event="MouseLeftButtonUp" Handler="Artikl_MouseLeftButtonUp"/>
                                 </Style>
                             </DataGrid.RowStyle>
 
                             <DataGrid.Columns>
 
-                                <DataGridTemplateColumn Header="Naziv"
-                                                        Width="2.5*"
-                                                        SortMemberPath="Artikl">
+                                <DataGridTemplateColumn Header="Naziv" Width="2.5*" SortMemberPath="Artikl">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
                                             <TextBlock Text="{Binding Artikl}"
                                                        Style="{DynamicResource UlazGridText}"
-                                                       TextWrapping="Wrap"
-                                                       TextTrimming="None"/>
+                                                       TextWrapping="Wrap" TextTrimming="None"/>
                                         </DataTemplate>
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
 
-                                <DataGridTemplateColumn Header="Šifra"
-                                                        Width="*"
-                                                        SortMemberPath="Sifra">
+                                <DataGridTemplateColumn Header="Šifra" Width="*" SortMemberPath="Sifra">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
                                             <TextBlock Text="{Binding Sifra}"
@@ -416,9 +388,7 @@
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
 
-                                <DataGridTemplateColumn Header="JM"
-                                                        Width="65"
-                                                        CanUserSort="False">
+                                <DataGridTemplateColumn Header="JM" Width="65" CanUserSort="False">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
                                             <TextBlock Text="{Binding JedinicaMjereName}"
@@ -430,19 +400,14 @@
 
                             </DataGrid.Columns>
                         </DataGrid>
-
                     </Grid>
                 </Border>
-
             </Grid>
 
-            <!-- DESNO: STAVKE ULAZA -->
-            <Border Grid.Column="2"
-                    Style="{DynamicResource UlazCard}"
-                    Padding="12">
+            <!-- DESNA STRANA: STAVKE ULAZA -->
 
+            <Border Grid.Column="2" Style="{DynamicResource UlazCard}" Padding="12">
                 <Grid>
-
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="12"/>
@@ -450,130 +415,90 @@
                     </Grid.RowDefinitions>
 
                     <Grid Grid.Row="0" Margin="5,3,5,0">
-
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
 
                         <StackPanel>
-                            <TextBlock Text="Stavke ulaza"
-                                       />
+                            <TextBlock Text="Stavke ulaza"/>
 
                             <TextBlock Text="Tap na stavku za izmjenu cijene, količine i rabata"
-                                       FontSize="12"
-                                       Opacity="0.65"
+                                       FontSize="12" Opacity="0.65"
                                        Foreground="{DynamicResource GlobalFontColor}"
                                        Margin="0,4,0,0"/>
                         </StackPanel>
 
-                        <Border Grid.Column="1"
-                                CornerRadius="6"
-                                BorderThickness="1"
-                                BorderBrush="#555555"
-                                Padding="12,6"
-                                VerticalAlignment="Center">
+                        <Border Grid.Column="1" CornerRadius="6" BorderThickness="1"
+                                BorderBrush="#555555" Padding="12,6" VerticalAlignment="Center">
 
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="Stavki: "
-                                           Foreground="{DynamicResource GlobalFontColor}"
-                                           FontSize="13"/>
+                                <TextBlock Text="Stavki:" Foreground="{DynamicResource GlobalFontColor}"
+                                           FontSize="13" Margin="0,0,5,0"/>
 
                                 <TextBlock Text="{Binding StockInItems.Count}"
                                            Foreground="{DynamicResource GlobalFontColor}"
-                                           FontSize="13"
-                                           FontWeight="SemiBold"/>
+                                           FontSize="13" FontWeight="SemiBold"/>
                             </StackPanel>
                         </Border>
-
                     </Grid>
 
-                    <!-- DATAGRID STAVKI -->
-                    <DataGrid x:Name="ListaStavki"
-                              Grid.Row="2"
+                    <DataGrid x:Name="ListaStavki" Grid.Row="2"
                               ItemsSource="{Binding StockInItems}"
                               SelectedItem="{Binding SelectedStockInItem, Mode=TwoWay}"
-                              Margin="0,5"
-                              AutoGenerateColumns="False"
-                              IsReadOnly="True"
-                              HeadersVisibility="Column"
-                              CanUserAddRows="False"
-                              CanUserDeleteRows="False"
-                              CanUserResizeRows="False"
-                              CanUserSortColumns="True"
-                              GridLinesVisibility="None"
-                              Background="Transparent"
-                              BorderThickness="0"
-                              BorderBrush="{DynamicResource GlobalFontColor}"
+                              Margin="0,5" AutoGenerateColumns="False"
+                              IsReadOnly="True" HeadersVisibility="Column"
+                              CanUserAddRows="False" CanUserDeleteRows="False"
+                              CanUserResizeRows="False" CanUserSortColumns="True"
+                              GridLinesVisibility="None" Background="Transparent"
+                              BorderThickness="0" BorderBrush="{DynamicResource GlobalFontColor}"
                               Foreground="{DynamicResource GlobalFontColor}"
-                              HorizontalScrollBarVisibility="Disabled"
+                              HorizontalScrollBarVisibility="Auto"
                               ScrollViewer.VerticalScrollBarVisibility="Auto"
-                              SelectionMode="Single"
-                              SelectionUnit="FullRow"
-                              RowHeight="49"
-                              ColumnHeaderHeight="45"
-                              ClipToBounds="True">
+                              SelectionMode="Single" SelectionUnit="FullRow"
+                              RowHeight="49" ColumnHeaderHeight="45" ClipToBounds="True">
 
                         <DataGrid.Resources>
                             <Style TargetType="ScrollBar" BasedOn="{StaticResource WideVerticalScrollBar}"/>
                         </DataGrid.Resources>
 
                         <DataGrid.RowStyle>
-                            <Style TargetType="DataGridRow"
-                                   BasedOn="{StaticResource {x:Type DataGridRow}}">
+                            <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
                                 <Setter Property="MinHeight" Value="49"/>
-                                <EventSetter Event="MouseLeftButtonUp"
-                                             Handler="Stavka_MouseLeftButtonUp"/>
+                                <EventSetter Event="MouseLeftButtonUp" Handler="Stavka_MouseLeftButtonUp"/>
                             </Style>
                         </DataGrid.RowStyle>
 
                         <DataGrid.Columns>
 
                             <!-- ARTIKL -->
-                            <DataGridTemplateColumn Header="Artikl"
-                                                    Width="2.2*"
-                                                    MinWidth="130"
+
+                            <DataGridTemplateColumn Header="Artikl" Width="2.2*" MinWidth="125"
                                                     SortMemberPath="Artikl">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <TextBlock Text="{Binding Artikl}"
                                                    Style="{DynamicResource UlazGridText}"
-                                                   TextWrapping="Wrap"
-                                                   TextTrimming="None"/>
+                                                   TextWrapping="Wrap" TextTrimming="None"/>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
 
                             <!-- KOLIČINA -->
-                            <DataGridTemplateColumn Header="Količina"
-                                                    Width="0.85*"
-                                                    MinWidth="75"
+
+                            <DataGridTemplateColumn Header="Količina" Width="0.85*" MinWidth="70"
                                                     SortMemberPath="Kolicina">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{Binding Kolicina, StringFormat={}{0:N2}}"
+                                        <TextBlock Text="{Binding Kolicina, StringFormat={}{0:0.####}}"
                                                    Style="{DynamicResource UlazGridNumber}"/>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
 
-                            <!-- NABAVNA BEZ PDV -->
-                            <DataGridTemplateColumn Header="Nab. bez PDV"
-                                                    Width="1*"
-                                                    MinWidth="100"
-                                                    SortMemberPath="CijenaBezUPDV">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <TextBlock Text="{Binding CijenaBezUPDV, StringFormat={}{0:N2}}"
-                                                   Style="{DynamicResource UlazGridNumber}"/>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
+                            <!-- NABAVNA CIJENA SA PDV-OM -->
 
-                            <!-- NABAVNA SA PDV -->
-                            <DataGridTemplateColumn Header="Nab. sa PDV"
-                                                    Width="1*"
-                                                    MinWidth="100"
+                            <DataGridTemplateColumn Header="Nab. sa PDV" Width="1*" MinWidth="90"
                                                     SortMemberPath="CijenaSaUPDV">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
@@ -583,10 +508,46 @@
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
 
+                            <!-- NABAVNA CIJENA BEZ PDV-A -->
+
+                            <DataGridTemplateColumn Header="Nab. bez PDV" Width="1*" MinWidth="90"
+                                                    SortMemberPath="CijenaBezUPDV"
+                                                    Visibility="{Binding Data.PDVKorisnik, Source={StaticResource ViewModelProxy}, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding CijenaBezUPDV, StringFormat={}{0:N2}}"
+                                                   Style="{DynamicResource UlazGridNumber}"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+
+                            <!-- RABAT -->
+
+                            <DataGridTemplateColumn Header="Rabat %" Width="0.7*" MinWidth="65"
+                                                    SortMemberPath="Rabat">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding Rabat, StringFormat={}{0:0.##}}"
+                                                   Style="{DynamicResource UlazGridNumber}"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+
+                            <!-- NABAVNA VRIJEDNOST NAKON RABATA -->
+
+                            <DataGridTemplateColumn Header="Nab. vrijednost" Width="1.1*" MinWidth="100"
+                                                    SortMemberPath="IznosBezUPDV">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding IznosBezUPDV, StringFormat={}{0:N2}}"
+                                                   Style="{DynamicResource UlazGridNumber}"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+
                             <!-- PRODAJNA CIJENA -->
-                            <DataGridTemplateColumn Header="Cijena"
-                                                    Width="0.9*"
-                                                    MinWidth="80"
+
+                            <DataGridTemplateColumn Header="Prod. cijena" Width="0.9*" MinWidth="80"
                                                     SortMemberPath="Cijena">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
@@ -596,11 +557,11 @@
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
 
-                            <!-- PDV -->
-                            <DataGridTemplateColumn Header="PDV"
-                                                    Width="0.8*"
-                                                    MinWidth="70"
-                                                    SortMemberPath="IznosUPDVa">
+                            <!-- IZNOS PDV-A -->
+
+                            <DataGridTemplateColumn Header="PDV" Width="0.8*" MinWidth="65"
+                                                    SortMemberPath="IznosUPDVa"
+                                                    Visibility="{Binding Data.PDVKorisnik, Source={StaticResource ViewModelProxy}, Converter={StaticResource BooleanToVisibilityConverter}}">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <TextBlock Text="{Binding IznosUPDVa, StringFormat={}{0:N2}}"
@@ -609,41 +570,34 @@
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
 
-                            <!-- STOPA -->
-                            <DataGridTemplateColumn Header="Stopa %"
-                                                    Width="0.8*"
-                                                    MinWidth="70"
-                                                    SortMemberPath="PoreskaStopaPostotak">
+                            <!-- PORESKA STOPA -->
+
+                            <DataGridTemplateColumn Header="Stopa %" Width="0.7*" MinWidth="65"
+                                                    SortMemberPath="PoreskaStopaPostotak"
+                                                    Visibility="{Binding Data.PDVKorisnik, Source={StaticResource ViewModelProxy}, Converter={StaticResource BooleanToVisibilityConverter}}">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{Binding PoreskaStopaPostotak}"
+                                        <TextBlock Text="{Binding PoreskaStopaPostotak, StringFormat={}{0:0.##}}"
                                                    Style="{DynamicResource UlazGridNumber}"/>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
 
                             <!-- BRISANJE -->
-                            <DataGridTemplateColumn Header=""
-                                                    Width="65"
-                                                    MinWidth="65"
-                                                    CanUserSort="False"
-                                                    CanUserResize="False">
+
+                            <DataGridTemplateColumn Header="" Width="55" MinWidth="55"
+                                                    CanUserSort="False" CanUserResize="False">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <Button Style="{DynamicResource CancelButtonStyle}"
                                                 Command="{Binding DataContext.DeleteArticleCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
                                                 CommandParameter="{Binding}"
-                                                Width="42"
-                                                Height="40"
-                                                Padding="0"
-                                                HorizontalAlignment="Center"
-                                                VerticalAlignment="Center"
+                                                Width="42" Height="40" Padding="0"
+                                                HorizontalAlignment="Center" VerticalAlignment="Center"
                                                 ToolTip="Ukloni stavku">
-                                            <TextBlock Text="&#xE74D;"
-                                                       FontFamily="Segoe MDL2 Assets"
-                                                       FontSize="19"
-                                                       HorizontalAlignment="Center"
-                                                       VerticalAlignment="Center"/>
+
+                                            <TextBlock Text="&#xE74D;" FontFamily="Segoe MDL2 Assets"
+                                                       FontSize="19" VerticalAlignment="Center"/>
                                         </Button>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
@@ -651,93 +605,95 @@
 
                         </DataGrid.Columns>
                     </DataGrid>
-
                 </Grid>
             </Border>
-
         </Grid>
 
         <!-- DONJA TRAKA -->
-        <Border Grid.Row="3"
-                BorderBrush="#555555"
-                BorderThickness="0,1,0,0"
-                Background="{DynamicResource GlobalBackgroundColor}"
-                Padding="24,10">
+
+        <Border Grid.Row="3" BorderBrush="#555555" BorderThickness="0,1,0,0"
+                Background="{DynamicResource GlobalBackgroundColor}" Padding="24,10">
 
             <Grid>
-
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
                 <!-- STATUS -->
-                <StackPanel Grid.Column="0"
-                            Orientation="Horizontal"
-                            VerticalAlignment="Center">
 
-                    <Ellipse Width="10"
-                             Height="10"
-                             Margin="0,0,10,0">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
 
+                    <Ellipse Width="10" Height="10" Margin="0,0,10,0">
                         <Ellipse.Style>
                             <Style TargetType="Ellipse">
+
                                 <Setter Property="Fill" Value="#49A86E"/>
+
                                 <Style.Triggers>
-                                    <DataTrigger Binding="{Binding HasUnsavedChanges}"
-                                                 Value="True">
+                                    <DataTrigger Binding="{Binding HasUnsavedChanges}" Value="True">
                                         <Setter Property="Fill" Value="#E7A33E"/>
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
                         </Ellipse.Style>
-
                     </Ellipse>
 
-                    <TextBlock FontSize="14"
-                               Foreground="{DynamicResource GlobalFontColor}"
+                    <TextBlock FontSize="14" Foreground="{DynamicResource GlobalFontColor}"
                                VerticalAlignment="Center">
 
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
-                                <Setter Property="Text"
-                                        Value="Nema nespremljenih promjena"/>
+
+                                <Setter Property="Text" Value="Nema nespremljenih promjena"/>
+
                                 <Style.Triggers>
-                                    <DataTrigger Binding="{Binding HasUnsavedChanges}"
-                                                 Value="True">
-                                        <Setter Property="Text"
-                                                Value="Nespremljene promjene"/>
+                                    <DataTrigger Binding="{Binding HasUnsavedChanges}" Value="True">
+                                        <Setter Property="Text" Value="Nespremljene promjene"/>
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
                         </TextBlock.Style>
 
                     </TextBlock>
-
                 </StackPanel>
 
-                <!-- UKUPNO -->
-                <StackPanel Grid.Column="1"
-                            Orientation="Horizontal"
-                            VerticalAlignment="Center">
+                <!-- UKUPNI IZNOSI -->
 
-                    <TextBlock Text="UKUPNO BEZ PDV"
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+
+                    <StackPanel Orientation="Horizontal" Margin="0,0,30,0"
+                                Visibility="{Binding PDVKorisnik, Converter={StaticResource BooleanToVisibilityConverter}}">
+
+                        <TextBlock Text="BEZ PDV"
+                                   Foreground="{DynamicResource GlobalFontColor}"
+                                   FontSize="14" VerticalAlignment="Center" Margin="0,0,10,0"/>
+
+                        <TextBlock Text="{Binding IznosRacuna, StringFormat={}{0:N2}}"
+                                   Foreground="{DynamicResource GlobalFontColor}"
+                                   FontSize="21" FontWeight="SemiBold"
+                                   VerticalAlignment="Center" Margin="0,0,30,0"/>
+
+                        <TextBlock Text="PDV"
+                                   Foreground="{DynamicResource GlobalFontColor}"
+                                   FontSize="14" VerticalAlignment="Center" Margin="0,0,10,0"/>
+
+                        <TextBlock Text="{Binding IznosPDV, StringFormat={}{0:N2}}"
+                                   Foreground="{DynamicResource GlobalFontColor}"
+                                   FontSize="21" FontWeight="SemiBold"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+
+                    <TextBlock Text="UKUPNO"
                                Foreground="{DynamicResource GlobalFontColor}"
-                               FontSize="14"
-                               FontWeight="SemiBold"
-                               VerticalAlignment="Center"
-                               Margin="0,0,20,0"/>
+                               FontSize="14" FontWeight="SemiBold"
+                               VerticalAlignment="Center" Margin="0,0,15,0"/>
 
-                    <TextBlock Text="{Binding IznosRacuna, StringFormat={}{0:N2}}"
+                    <TextBlock Text="{Binding UkupanIznos, StringFormat={}{0:N2}}"
                                Foreground="{DynamicResource GlobalFontColor}"
-                               FontSize="27"
-                               FontWeight="Bold"
-                               VerticalAlignment="Center"/>
-
+                               FontSize="27" FontWeight="Bold" VerticalAlignment="Center"/>
                 </StackPanel>
-
             </Grid>
         </Border>
-
     </Grid>
 </UserControl>

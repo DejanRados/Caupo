@@ -317,7 +317,7 @@ namespace Caupo.Views
         }
 
         // Sinhronizuje selektovani red DataGrida sa SelectedArticle u ViewModelu.
-        private void ArticleSearchBar_SuggestionSelected( object? sender,   SearchSuggestionSelectedEventArgs e)
+        private void ArticleSearchBar_SuggestionSelected(object? sender, SearchSuggestionSelectedEventArgs e)
         {
             if (e.Suggestion.Item is not TblArtikli article ||
                 DataContext is not ArticlesViewModel vm)
@@ -466,26 +466,99 @@ namespace Caupo.Views
 
 
         #region UREĐIVANJE POJEDINAČNOG ARTIKLA
-
-        // Puni ComboBox kontrole vrijednostima potrebnim za unos ili uređivanje artikla.
-        private void ConfigureArticleEditOptions(ArticlesViewModel viewModel)
+        private static TblPoreskeStope? GetNonVatTaxRate(IEnumerable<TblPoreskeStope> stope)
         {
-            ArticleTypeComboBox.ItemsSource = new List<ArticleTypeOption>
+            string oznaka = Settings.Default.Country?.Trim() switch
             {
-                new ArticleTypeOption(-1, "SVI"),
-                new ArticleTypeOption(0, "Piće"),
-                new ArticleTypeOption(1, "Hrana"),
-                new ArticleTypeOption(2, "Ostalo")
+                "FederacijaBiH" => "A",
+                "RepublikaSrpska" => "A",
+                "Srbija" => "\u0410",
+                "Hrvatska" => "0",
+                _ => string.Empty
             };
 
-            var articleTaxes = new List<BatchTaxOption> { new BatchTaxOption(null, "SVE") };
-            articleTaxes.AddRange(viewModel.PoreskeStope.OrderBy(x => x.IdStope).Select(x => new BatchTaxOption(x.IdStope, x.Postotak.HasValue ? $"{x.Postotak.Value:0.##}%" : string.Empty)));
+            if (string.IsNullOrWhiteSpace(oznaka))
+                return null;
+
+            var odgovarajuceStope = stope
+                .Where(x => x.Aktivna &&
+                            x.Postotak.HasValue &&
+                            string.Equals(x.Oznaka?.Trim(), oznaka, StringComparison.Ordinal))
+                .Take(2)
+                .ToList();
+
+            return odgovarajuceStope.Count == 1 ? odgovarajuceStope[0] : null;
+        }
+
+
+        // Puni ComboBox kontrole vrijednostima potrebnim za unos ili uređivanje artikla.
+        private bool ConfigureArticleEditOptions(ArticlesViewModel viewModel)
+        {
+            ArticleTypeComboBox.ItemsSource = new List<ArticleTypeOption>
+                {
+                    new ArticleTypeOption(-1, "SVI"),
+                    new ArticleTypeOption(0, "Piće"),
+                    new ArticleTypeOption(1, "Hrana"),
+                    new ArticleTypeOption(2, "Ostalo")
+                };
+
+            string pdvStatus = Settings.Default.PDVKorisnik?.Trim().ToUpperInvariant() ?? string.Empty;
+
+            if (pdvStatus is not ("DA" or "NE"))
+            {
+                ShowArticleEditMessage("GREŠKA", "Provjerite PDV status u postavkama firme.");
+                return false;
+            }
+
+            bool pdv = pdvStatus == "DA";
+            bool isCroatia = string.Equals(Settings.Default.Country, "Hrvatska", StringComparison.OrdinalIgnoreCase);
+
+            var articleTaxes = new List<BatchTaxOption>();
+
+            if (pdv)
+            {
+                articleTaxes.Add(new BatchTaxOption(null, "Odaberite poresku stopu"));
+
+                articleTaxes.AddRange(viewModel.PoreskeStope
+                    .Where(x => x.Aktivna && x.Postotak.HasValue)
+                    .OrderBy(x => x.IdStope)
+                    .Select(x => new BatchTaxOption(x.IdStope, $"{x.Oznaka} - {x.Postotak:0.##}%")));
+
+                if (articleTaxes.Count == 1)
+                {
+                    ShowArticleEditMessage("GREŠKA", "Nema aktivnih poreskih stopa. Provjerite postavke.");
+                    return false;
+                }
+            }
+            else
+            {
+                var stopa = GetNonVatTaxRate(viewModel.PoreskeStope);
+
+                if (stopa == null)
+                {
+                    ShowArticleEditMessage("GREŠKA", "Provjerite poreske stope u postavkama.");
+                    return false;
+                }
+
+                articleTaxes.Add(new BatchTaxOption(stopa.IdStope, $"{stopa.Oznaka} - {stopa.Postotak:0.##}%"));
+            }
+
             ArticleTaxComboBox.ItemsSource = articleTaxes;
-            ArticleUnitComboBox.ItemsSource = viewModel.JediniceMjere.OrderBy(x => x.IdJedinice).Select(x => new BatchUnitOption(x.IdJedinice, x.ToString())).ToList();
+            ArticleTaxComboBox.SelectedIndex = 0;
+            ArticleTaxComboBox.IsEnabled = pdv;
+
+            ArticleUnitComboBox.ItemsSource = viewModel.JediniceMjere
+                .OrderBy(x => x.IdJedinice)
+                .Select(x => new BatchUnitOption(x.IdJedinice, x.ToString()))
+                .ToList();
+
             ArticleNormativComboBox.ItemsSource = viewModel.Normativi.ToList();
 
-            bool isCroatia = string.Equals(Settings.Default.Country, "Hrvatska", StringComparison.OrdinalIgnoreCase);
-            ArticleConsumptionTaxPanel.Visibility = isCroatia ? Visibility.Visible : Visibility.Collapsed;
+            ArticleConsumptionTaxPanel.Visibility = isCroatia
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+
+            return true;
         }
 
         // Pretvara tekst normativa u decimalnu vrijednost nezavisno od decimalnog separatora.
@@ -862,11 +935,11 @@ namespace Caupo.Views
             if (DataContext is not ArticlesViewModel viewModel || viewModel.SelectedArticle == null)
                 return;
 
-
             TblArtikli article = viewModel.SelectedArticle;
 
             _isEditingArticle = true;
             _editingArticleId = article.IdArtikla;
+
             ClearArticleEditErrors();
 
             bool hasBeenSold = await viewModel.HasArticleBeenSold(article.IdArtikla);
@@ -875,25 +948,48 @@ namespace Caupo.Views
             ArticleEditTitle.Text = "Uredi artikl";
             ArticleEditDescription.Text = $"Uređivanje artikla: {article.Artikl}";
 
-            ConfigureArticleEditOptions(viewModel);
+            if (!ConfigureArticleEditOptions(viewModel))
+                return;
 
             ArticleNameTextBox.Text = article.Artikl ?? string.Empty;
             ArticleCodeTextBox.Text = article.Sifra ?? string.Empty;
-
             ArticleInternalCodeTextBox.Text = article.InternaSifra ?? string.Empty;
             ArticlePriceTextBox.Text = article.Cijena?.ToString("0.00", CultureInfo.CurrentCulture) ?? string.Empty;
 
-            ArticleTypeComboBox.SelectedItem = ArticleTypeComboBox.Items.OfType<ArticleTypeOption>().FirstOrDefault(x => x.TypeId == article.VrstaArtikla);
+            ArticleTypeComboBox.SelectedItem = ArticleTypeComboBox.Items
+                .OfType<ArticleTypeOption>()
+                .FirstOrDefault(x => x.TypeId == article.VrstaArtikla);
 
-            ArticleCategoryComboBox.SelectedItem = ArticleCategoryComboBox.Items.OfType<BatchCategoryOption>().FirstOrDefault(x => x.CategoryId == article.Kategorija);
-            ArticleTaxComboBox.SelectedItem = ArticleTaxComboBox.Items.OfType<BatchTaxOption>().FirstOrDefault(x => x.TaxId == article.PoreskaStopa);
-            ArticleUnitComboBox.SelectedItem = ArticleUnitComboBox.Items.OfType<BatchUnitOption>().FirstOrDefault(x => x.UnitId == article.JedinicaMjere);
-            ArticleNormativComboBox.SelectedItem = ArticleNormativComboBox.Items.OfType<TblNormativPica>().FirstOrDefault(x => ParseArticleNormativ(x.Normativ) == article.Normativ);
+            ArticleCategoryComboBox.SelectedItem = ArticleCategoryComboBox.Items
+                .OfType<BatchCategoryOption>()
+                .FirstOrDefault(x => x.CategoryId == article.Kategorija);
+
+            if (ArticleTaxComboBox.IsEnabled)
+            {
+                ArticleTaxComboBox.SelectedItem = ArticleTaxComboBox.Items
+                    .OfType<BatchTaxOption>()
+                    .FirstOrDefault(x => x.TaxId == article.PoreskaStopa)
+                    ?? ArticleTaxComboBox.Items.OfType<BatchTaxOption>().First();
+            }
+
+            ArticleUnitComboBox.SelectedItem = ArticleUnitComboBox.Items
+                .OfType<BatchUnitOption>()
+                .FirstOrDefault(x => x.UnitId == article.JedinicaMjere);
+
+            ArticleNormativComboBox.SelectedItem = ArticleNormativComboBox.Items
+                .OfType<TblNormativPica>()
+                .FirstOrDefault(x => ParseArticleNormativ(x.Normativ) == article.Normativ);
+
             ArticlePositionTextBox.Text = article.Pozicija?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
-            ArticleNormativLabel.Content = BuildArticleNormativ(article.Artikl, ArticleNormativComboBox.SelectedItem is TblNormativPica editNormativ ? editNormativ.Normativ : "1");
+
+            ArticleNormativLabel.Content = BuildArticleNormativ(article.Artikl,
+                ArticleNormativComboBox.SelectedItem is TblNormativPica editNormativ
+                    ? editNormativ.Normativ : "1");
+
             ArticleKoktelComboBox.SelectedIndex = article.Koktel ? 1 : 0;
             ArticleConsumptionTaxComboBox.SelectedIndex = article.PorezNaPotrosnju ? 0 : 1;
             ArticleActiveComboBox.SelectedIndex = article.Aktivan ? 0 : 1;
+
             SetArticleEditImage(article.Slika);
 
             ArticleEditGrid.Visibility = Visibility.Visible;
@@ -902,7 +998,8 @@ namespace Caupo.Views
             {
                 string imagePath = Path.GetFullPath(article.Slika);
                 string importedFolder = Path.GetFullPath(Path.Combine(ArticleImageStorage.ArticlesFolder, "Imported"));
-                string importedPrefix = importedFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                string importedPrefix = importedFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                    + Path.DirectorySeparatorChar;
 
                 if (imagePath.StartsWith(importedPrefix, StringComparison.OrdinalIgnoreCase))
                 {
@@ -932,6 +1029,7 @@ namespace Caupo.Views
 
             _isEditingArticle = false;
             _editingArticleId = null;
+
             ClearArticleEditErrors();
             ArticleNameTextBox.IsReadOnly = false;
 
@@ -947,18 +1045,28 @@ namespace Caupo.Views
             ArticlePriceTextBox.Clear();
             ArticlePositionTextBox.Text = suggestedValue;
 
-            ConfigureArticleEditOptions(viewModel);
+            if (!ConfigureArticleEditOptions(viewModel))
+                return;
 
             ArticleTypeComboBox.SelectedIndex = 0;
-            ArticleTaxComboBox.SelectedIndex = 0;
             ArticleKoktelComboBox.SelectedIndex = 0;
             ArticleNormativComboBox.IsEnabled = true;
-            ArticleUnitComboBox.SelectedItem = ArticleUnitComboBox.Items.OfType<BatchUnitOption>().FirstOrDefault(x => string.Equals(x.Name, "komad", StringComparison.OrdinalIgnoreCase))
-                ?? ArticleUnitComboBox.Items.OfType<BatchUnitOption>().FirstOrDefault(x => string.Equals(x.Name, "kom", StringComparison.OrdinalIgnoreCase));
-            ArticleNormativComboBox.SelectedItem = ArticleNormativComboBox.Items.OfType<TblNormativPica>().FirstOrDefault(x => ParseArticleNormativ(x.Normativ) == 1m);
+
+            ArticleUnitComboBox.SelectedItem = ArticleUnitComboBox.Items
+                .OfType<BatchUnitOption>()
+                .FirstOrDefault(x => string.Equals(x.Name, "komad", StringComparison.OrdinalIgnoreCase))
+                ?? ArticleUnitComboBox.Items.OfType<BatchUnitOption>()
+                .FirstOrDefault(x => string.Equals(x.Name, "kom", StringComparison.OrdinalIgnoreCase));
+
+            ArticleNormativComboBox.SelectedItem = ArticleNormativComboBox.Items
+                .OfType<TblNormativPica>()
+                .FirstOrDefault(x => ParseArticleNormativ(x.Normativ) == 1m);
+
             UpdateArticleNormativLabel();
+
             ArticleConsumptionTaxComboBox.SelectedIndex = 1;
             ArticleActiveComboBox.SelectedIndex = 0;
+
             SetArticleEditImage(null);
 
             ArticleEditGrid.Visibility = Visibility.Visible;
@@ -1288,20 +1396,27 @@ namespace Caupo.Views
         // Puni izbor poreskih stopa za grupno uređivanje.
         private void ConfigureBatchTax(ArticlesViewModel viewModel)
         {
-            var taxes = new List<BatchTaxOption>
-    {
-        new BatchTaxOption (null, "Ne mijenjaj")
-    };
+            bool pdv = string.Equals(Settings.Default.PDVKorisnik?.Trim(), "DA", StringComparison.OrdinalIgnoreCase);
 
-            taxes.AddRange(
-                viewModel.PoreskeStope
+            BatchTaxPanel.Visibility = pdv ? Visibility.Visible : Visibility.Collapsed;
+
+            BatchTaxComboBox.ItemsSource = pdv
+                ? viewModel.PoreskeStope
+                    .Where(x => x.Aktivna && x.Postotak.HasValue)
                     .OrderBy(x => x.IdStope)
-                    .Select(x => new BatchTaxOption(x.IdStope, x.ToString()))
-            );
+                    .Select(x => new BatchTaxOption(x.IdStope, $"{x.Oznaka} - {x.Postotak:0.##}%"))
+                    .ToList()
+                : null;
 
-            BatchTaxComboBox.ItemsSource = taxes;
-            BatchTaxComboBox.SelectedIndex = 0;
+            BatchTaxComboBox.SelectedIndex = -1;
         }
+
+        private void BtnClearBatchTax_Click(object sender, RoutedEventArgs e)
+        {
+            BatchTaxComboBox.SelectedIndex = -1;
+        }
+
+
 
         // Puni kategorije za grupno uređivanje samo kada označeni artikli pripadaju istoj vrsti.
         private void ConfigureBatchCategory(ArticlesViewModel viewModel)
@@ -1859,6 +1974,8 @@ namespace Caupo.Views
         {
             List<ArticleImportMappingOption> options = CreateArticleImportMappingOptions(source);
 
+            bool pdv = string.Equals(Settings.Default.PDVKorisnik?.Trim(), "DA", StringComparison.OrdinalIgnoreCase);
+
             ComboBox[] comboBoxes =
                     {
                 ImportCodeComboBox,
@@ -1883,9 +2000,10 @@ namespace Caupo.Views
                 comboBox.SelectedIndex = -1;
             }
 
+            ImportTaxComboBox.IsEnabled = pdv;
 
             TextBlock[] exampleTexts =
-                    {
+            {
                 ImportCodeExampleText,
                 ImportInternalCodeExampleText,
                 ImportNameExampleText,
@@ -2090,8 +2208,38 @@ namespace Caupo.Views
         }
 
         // Priprema i prikazuje transfer editor sa zadatim naslovom i opisom.
+
+        private bool ConfigureTransferImportTax()
+        {
+            if (DataContext is not ArticlesViewModel viewModel)
+                return false;
+
+            if (string.Equals(Settings.Default.PDVKorisnik?.Trim(), "DA", StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            var stopa = GetNonVatTaxRate(viewModel.PoreskeStope);
+
+            if (stopa == null)
+            {
+                ShowArticleEditMessage("GREŠKA", "Provjerite poreske stope u postavkama.");
+                return false;
+            }
+
+            foreach (var row in _articleTransferRows)
+            {
+                row.Porez = $"{stopa.Postotak:0.##}%";
+                row.DefaultedFields.Remove("Porez");
+            }
+
+            return true;
+        }
+
+
         private async void OpenArticleTransferEditor(string title, string description)
         {
+            if (title == "Uvoz artikala" && !ConfigureTransferImportTax())
+                return;
+
             ArticleTransferTitle.Text = title;
             ArticleTransferSummary.Text = description;
             ArticleTransferDataGrid.ItemsSource = _articleTransferRows;
@@ -2142,6 +2290,8 @@ namespace Caupo.Views
             if (dialog.ShowDialog() != true)
                 return;
 
+            bool pdv = string.Equals(Settings.Default.PDVKorisnik?.Trim(), "DA", StringComparison.OrdinalIgnoreCase);
+
             try
             {
                 using var workbook = new XLWorkbook(dialog.FileName);
@@ -2149,7 +2299,8 @@ namespace Caupo.Views
                 var headers = sheet.Row(1).CellsUsed().ToDictionary(x => x.GetString().Trim(), x => x.Address.ColumnNumber, StringComparer.OrdinalIgnoreCase);
 
                 string[] required = { "Šifra", "Interna šifra", "Naziv", "Cijena", "Vrsta", "Kategorija", "Jedinica", "Porez", "Normativ", "Pozicija", "Aktivan" };
-                var missing = required.Where(x => !headers.ContainsKey(x)).ToList();
+                var missing = required.Where(x => (pdv || x != "Porez") && !headers.ContainsKey(x)).ToList();
+
                 if (missing.Count > 0)
                 {
                     ShowArticleEditMessage("GREŠKA", "Fajl nema potrebne kolone: " + string.Join(", ", missing));
@@ -2157,6 +2308,7 @@ namespace Caupo.Views
                 }
 
                 _articleTransferRows.Clear();
+
                 foreach (var row in sheet.RowsUsed().Skip(1))
                 {
                     if (row.CellsUsed().All(x => string.IsNullOrWhiteSpace(x.GetString())))
@@ -2168,7 +2320,6 @@ namespace Caupo.Views
 
                     _articleTransferRows.Add(new ArticleTransferRow(((ArticlesViewModel)DataContext).Kategorije)
                     {
-
                         Sifra = row.Cell(headers["Šifra"]).GetString().Trim(),
                         InternaSifra = row.Cell(headers["Interna šifra"]).GetString().Trim(),
                         Artikl = row.Cell(headers["Naziv"]).GetString().Trim(),
@@ -2176,7 +2327,7 @@ namespace Caupo.Views
                         Vrsta = row.Cell(headers["Vrsta"]).GetString().Trim(),
                         Kategorija = row.Cell(headers["Kategorija"]).GetString().Trim(),
                         Jedinica = row.Cell(headers["Jedinica"]).GetString().Trim(),
-                        Porez = row.Cell(headers["Porez"]).GetString().Trim(),
+                        Porez = pdv ? row.Cell(headers["Porez"]).GetString().Trim() : string.Empty,
                         Normativ = row.Cell(headers["Normativ"]).GetFormattedString().Trim(),
                         Pozicija = row.Cell(headers["Pozicija"]).GetFormattedString().Trim(),
                         Aktivan = ParseTransferBool(row.Cell(headers["Aktivan"]).GetFormattedString(), true),
@@ -2187,6 +2338,10 @@ namespace Caupo.Views
                 ArticleTransferTitle.Text = "Uvoz artikala";
                 ArticleTransferSummary.Text = $"Učitano iz: {Path.GetFileName(dialog.FileName)}. Podaci još nisu upisani u bazu.";
                 ResetTransferValidation();
+
+                if (!ConfigureTransferImportTax())
+                    return;
+
                 ArticleTransferFooter.Text = $"Učitano redova: {_articleTransferRows.Count}";
             }
             catch (Exception ex)
@@ -2378,6 +2533,20 @@ namespace Caupo.Views
         }
 
         // Validira sve transfer redove, označava greške i upozorenja te određuje da li je import dozvoljen.
+        private TblPoreskeStope? ResolveTransferTax(string? value, ArticlesViewModel viewModel)
+        {
+            if (ArticleTransferTitle.Text == "Uvoz artikala" && string.Equals(Settings.Default.PDVKorisnik?.Trim(), "NE", StringComparison.OrdinalIgnoreCase))
+                return GetNonVatTaxRate(viewModel.PoreskeStope);
+
+            string taxText = value?.Trim().TrimEnd('%').Trim() ?? string.Empty;
+
+            return decimal.TryParse(taxText.Replace(',', '.'), NumberStyles.Number, CultureInfo.InvariantCulture, out decimal taxRate)
+                ? viewModel.PoreskeStope.FirstOrDefault(x => x.Postotak == taxRate)
+                : null;
+        }
+
+
+
         private async Task<bool> ValidateArticleTransferAsync()
         {
             _articleTransferErrors.Clear();
@@ -2429,11 +2598,7 @@ namespace Caupo.Views
                 if (unit == null)
                     Error("Jedinica", $"Jedinica mjere '{row.Jedinica}' ne postoji u Caupu.");
 
-                string taxText = row.Porez?.Trim().TrimEnd('%').Trim() ?? string.Empty;
-
-                var tax = decimal.TryParse(taxText.Replace(',', '.'), NumberStyles.Number, CultureInfo.InvariantCulture, out decimal taxRate)
-                    ? viewModel.PoreskeStope.FirstOrDefault(x => x.Postotak == taxRate)
-                    : null;
+                var tax = ResolveTransferTax(row.Porez, viewModel);
 
                 if (tax == null)
                     Error("Porez", $"Poreska stopa '{row.Porez}' ne postoji ili nije aktivna.");
@@ -2597,9 +2762,7 @@ namespace Caupo.Views
                     var category = viewModel.Kategorije.First(x => x.VrstaArtikla == typeId && string.Equals(x.Kategorija?.Trim(), row.Kategorija.Trim(), StringComparison.OrdinalIgnoreCase));
                     var unit = viewModel.JediniceMjere.First(x => string.Equals(x.ToString().Trim(), row.Jedinica.Trim(), StringComparison.OrdinalIgnoreCase));
 
-                    string taxText = row.Porez.Trim().TrimEnd('%').Trim();
-                    decimal.TryParse(taxText.Replace(',', '.'), NumberStyles.Number, CultureInfo.InvariantCulture, out decimal taxRate);
-                    var tax = viewModel.PoreskeStope.First(x => x.Postotak == taxRate);
+                    var tax = ResolveTransferTax(row.Porez, viewModel) ?? throw new InvalidOperationException("Poreska stopa nije pronađena.");
 
                     TryParseArticlePrice(row.Cijena, out decimal price);
                     decimal normativ = typeId == 0 ? ParseArticleNormativ(row.Normativ)!.Value : 1m;
@@ -2720,6 +2883,14 @@ namespace Caupo.Views
         // Privremeno onemogućava listu grešaka dok korisnik uređuje ćeliju.
         private void ArticleTransferDataGrid_BeginningEdit(object sender, DataGridBeginningEditEventArgs e)
         {
+            if (ArticleTransferTitle.Text == "Uvoz artikala" &&
+                string.Equals(Settings.Default.PDVKorisnik?.Trim(), "NE", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(e.Column.Header?.ToString(), "Porez", StringComparison.Ordinal))
+            {
+                e.Cancel = true;
+                return;
+            }
+
             ArticleTransferErrorGrid.IsHitTestVisible = false;
             ArticleTransferErrorGrid.Opacity = 0.60;
         }
@@ -2993,7 +3164,12 @@ namespace Caupo.Views
 
                 if (DataContext is ArticlesViewModel viewModel)
                 {
-                    ArticleTransferFloatingMenuBar.SetTaxes(viewModel.PoreskeStope.OrderBy(x => x.IdStope).Select(x => ($"{x.Postotak:0.##}%", $"{x.Postotak:0.##}%")));
+                    bool lockTax = ArticleTransferTitle.Text == "Uvoz artikala" && string.Equals(Settings.Default.PDVKorisnik?.Trim(), "NE", StringComparison.OrdinalIgnoreCase);
+
+                    ArticleTransferFloatingMenuBar.SetTaxes(lockTax
+                        ? Enumerable.Empty<(string Display, string Value)>()
+                        : viewModel.PoreskeStope.OrderBy(x => x.IdStope).Select(x => ($"{x.Postotak:0.##}%", $"{x.Postotak:0.##}%")));
+
                     ArticleTransferFloatingMenuBar.SetNormativi(viewModel.Normativi.Select(x => x.Normativ ?? string.Empty).Where(x => !string.IsNullOrWhiteSpace(x)));
                 }
 
@@ -3146,7 +3322,11 @@ namespace Caupo.Views
 
         private async void ArticleTransferFloatingMenuBar_TaxSelected(object? sender, string tax)
         {
+            if (ArticleTransferTitle.Text == "Uvoz artikala" && string.Equals(Settings.Default.PDVKorisnik?.Trim(), "NE", StringComparison.OrdinalIgnoreCase))
+                return;
+
             var selectedRows = _articleTransferRows.Where(x => x.IsSelected).ToList();
+
             if (selectedRows.Count == 0)
                 return;
 

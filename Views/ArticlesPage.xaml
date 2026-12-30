@@ -885,6 +885,8 @@
 
                         <!-- TAX -->
 
+                        
+
                         <Grid Grid.Row="9">
 
                             <Grid.ColumnDefinitions>
@@ -892,12 +894,9 @@
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
 
-                            <TextBlock Text="Porez"
-                                   Style="{StaticResource ArticleDetailLabel}"/>
+                            <TextBlock Text="Porez"   Style="{StaticResource ArticleDetailLabel}"/>
 
-                            <TextBlock Grid.Column="1"
-                                   Text="{Binding PoreskaStopaPostotak}"
-                                   Style="{StaticResource ArticleDetailValue}"/>
+                            <TextBlock Grid.Column="1"   Text="{Binding DataContext.SelectedPoreskaStopa.Postotak, ElementName=ListaArtikala, StringFormat={}{0:0.##}%, TargetNullValue=—, FallbackValue=—}" Style="{StaticResource ArticleDetailValue}"/>
 
                         </Grid>
 
@@ -1160,21 +1159,53 @@
 
                     </StackPanel>
 
+                   
                     <!-- PORESKA STOPA -->
-                    <StackPanel Grid.Row="10">
+                    <!-- PORESKA STOPA -->
+                    <StackPanel x:Name="BatchTaxPanel" Grid.Row="10">
 
                         <TextBlock Text="Poreska stopa"
-                           Foreground="{DynamicResource GlobalFontColor}"
-                           FontSize="13"
-                           FontWeight="SemiBold"
-                           Margin="0,0,0,7"/>
+               Foreground="{DynamicResource GlobalFontColor}"
+               FontSize="13"
+               FontWeight="SemiBold"
+               Margin="0,0,0,7"/>
 
-                        <ComboBox x:Name="BatchTaxComboBox"
-                          Height="38"
-                          HorizontalAlignment="Stretch"
-                          VerticalContentAlignment="Center"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                                        <ComboBox x:Name="BatchTaxComboBox"
+                                  Grid.Column="0"
+                                  Height="38"
+                                  HorizontalAlignment="Stretch"
+                                  VerticalContentAlignment="Center"/>
+
+                                        <Button Grid.Column="1"
+                                Width="38"
+                                Height="38"
+                                Margin="6,0,0,0"
+                                FontSize="18"
+                                Tag="&#xE8BB;"
+                                ToolTip="Poništi izbor"
+                                Click="BtnClearBatchTax_Click"> 
+
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource BaseCloseButtonStyle}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding SelectedIndex, ElementName=BatchTaxComboBox}" Value="-1">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+
+                            </Button>
+                        </Grid>
 
                     </StackPanel>
+                   
 
                     <!-- POREZ NA POTROŠNJU - SAMO HRVATSKA -->
                     <StackPanel x:Name="BatchConsumptionTaxPanel"

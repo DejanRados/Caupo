@@ -17,7 +17,6 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
-using static Caupo.Data.DatabaseTables;
 using LicenseManager = Caupo.Licensing.LicenseManager;
 
 namespace Caupo.ViewModels;
@@ -132,8 +131,6 @@ public class MainViewModel : INotifyPropertyChanged
         _licenseTimer.Start();
 
         Debug.WriteLine("[LICENSE] Periodična provjera licence pokrenuta.");
-
-        StartHttpServer();
     }
 
     private static TimeSpan GetLicenseCheckInterval(LicenseState state)
@@ -446,18 +443,37 @@ public class MainViewModel : INotifyPropertyChanged
 
     private void HandleValidLicense()
     {
+        Globals.ulogovaniKorisnik = null;
+
         if (!CompanySettingsComplete())
         {
             Debug.WriteLine("[MAIN] Podaci firme nisu kompletni. Otvaram SettingsPage.");
 
-            Globals.ulogovaniKorisnik = new TblRadnici
+            var page = new SettingsPage();
+            var vm = (SettingsViewModel)page.DataContext;
+
+            vm.InitialSetupCompleted = () =>
             {
-                Radnik = "Admin"
+                if (!ReferenceEquals(CurrentPage, page) || _licenseTimer is null)
+                    return;
+
+                LicenseState state = CheckLocalLicense();
+
+                if (!state.CanOperate)
+                {
+                    StopLicenseTimer();
+                    OpenLicenseWizard(state);
+                    return;
+                }
+
+                HandleValidLicense();
             };
 
-            PageNavigator.NavigateWithFade(new SettingsPage());
+            PageNavigator.NavigateWithFade(page);
             return;
         }
+
+        StartHttpServer();
 
         Debug.WriteLine("[MAIN] Otvaram LoginPage.");
         CurrentPage = new LoginPage();
@@ -465,13 +481,24 @@ public class MainViewModel : INotifyPropertyChanged
 
     private static bool CompanySettingsComplete()
     {
-        return !string.IsNullOrWhiteSpace(Settings.Default.Firma)
-            && !string.IsNullOrWhiteSpace(Settings.Default.Adresa)
-            && !string.IsNullOrWhiteSpace(Settings.Default.Mjesto)
-            && !string.IsNullOrWhiteSpace(Settings.Default.JIB)
-            //&& !string.IsNullOrWhiteSpace(Settings.Default.PDV)
-            //&& !string.IsNullOrWhiteSpace(Settings.Default.ZR)
-            && !string.IsNullOrWhiteSpace(Settings.Default.Email);
+        var settings = Settings.Default;
+
+        if (string.IsNullOrWhiteSpace(settings.Firma) ||
+            string.IsNullOrWhiteSpace(settings.Adresa) ||
+            string.IsNullOrWhiteSpace(settings.Mjesto) ||
+            string.IsNullOrWhiteSpace(settings.JIB) ||
+            string.IsNullOrWhiteSpace(settings.Email))
+            return false;
+
+        if (settings.PDVKorisnik is not ("DA" or "NE"))
+            return false;
+
+        if (settings.PDVKorisnik == "DA" &&
+            !string.Equals(settings.Country, nameof(SettingsViewModel.Drzava.Hrvatska), StringComparison.OrdinalIgnoreCase) &&
+            string.IsNullOrWhiteSpace(settings.PDV))
+            return false;
+
+        return true;
     }
 
     private void OpenLicenseWizard(LicenseState state)

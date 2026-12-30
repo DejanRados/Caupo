@@ -67,22 +67,7 @@ namespace Caupo.Data
 
             public bool PorezNaPotrosnju { get; set; } = false;
 
-            [NotMapped]
-            [JsonIgnore]
-            public decimal? PoreskaStopaPostotak
-            {
-                get
-                {
-                    return PoreskaStopa switch
-                    {
-                        1 => 0,
-                        2 => 17,
-                        3 => 0,
-                        4 => 0,
-                        _ => 0
-                    };
-                }
-            }
+           
 
             // ============================================================
             // SLIKE ARTIKLA
@@ -529,6 +514,19 @@ namespace Caupo.Data
                         _zr = value;
                         OnPropertyChanged (nameof (ZR));
                     }
+                }
+            }
+
+            private bool _pdvObveznik = true;
+
+            public bool PDVObveznik
+            {
+                get => _pdvObveznik;
+                set
+                {
+                    if (_pdvObveznik == value) return;
+                    _pdvObveznik = value;
+                    OnPropertyChanged(nameof(PDVObveznik));
                 }
             }
 
@@ -1173,20 +1171,7 @@ namespace Caupo.Data
 
             [NotMapped]
             [JsonIgnore]
-            public decimal? PoreskaStopaPostotak
-            {
-                get
-                {
-                    return PoreskaStopa switch
-                    {
-                        1 => 0,
-                        2 => 17,
-                        3 => 0,
-                        4 => 0,
-                        _ => 0
-                    };
-                }
-            }
+            public decimal? PoreskaStopaPostotak { get; set; }
             public int? JedinicaMjere { get; set; }
 
             [NotMapped]
@@ -1386,257 +1371,234 @@ namespace Caupo.Data
             public decimal? PlanskaCijena { get; set; }
             public decimal? Kalo { get; set; }
         }
-        [Table ("tblUlaz")]
+       
+
+     
+        [Table("tblUlaz")]
         public class TblUlaz
         {
             [Key]
-            [DatabaseGenerated (DatabaseGeneratedOption.Identity)]
+            [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
             public int IdUlaza { get; set; }
+
             public int BrojUlaza { get; set; }
             public DateTime Datum { get; set; }
+            public DateTime? DatumFakture { get; set; }
+            public DateTime? DatumDokumenta { get; set; }
             public string? Dobavljac { get; set; }
+            public bool DobavljacPDVObveznik { get; set; } = true;
             public string? BrojFakture { get; set; }
             public decimal IznosFakture { get; set; }
             public string? Locked { get; set; }
             public string? Radnik { get; set; }
+
             [NotMapped]
             [JsonIgnore]
             public string? RadnikName { get; set; }
         }
-        [Table ("tblUlazRepromaterijal")]
+
+        [Table("tblUlazRepromaterijal")]
         public class TblUlazRepromaterijal
         {
             [Key]
-            [DatabaseGenerated (DatabaseGeneratedOption.Identity)]
+            [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
             public int IdUlaza { get; set; }
+
             public int BrojUlaza { get; set; }
             public DateTime Datum { get; set; }
+            public DateTime? DatumFakture { get; set; }
+            public DateTime? DatumDokumenta { get; set; }
             public string? Dobavljac { get; set; }
             public string? BrojFakture { get; set; }
             public string? Locked { get; set; }
             public string? Radnik { get; set; }
+
             [NotMapped]
             [JsonIgnore]
             public string? RadnikName { get; set; }
         }
+
+
+
         [Table ("tblUlazRepromaterijalStavke")]
-        public class TblUlazRepromaterijalStavka
+        
+        public class TblUlazRepromaterijalStavka : INotifyPropertyChanged
         {
             [Key]
-            [DatabaseGenerated (DatabaseGeneratedOption.Identity)]
+            [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
             public int RedniBroj { get; set; }
+
             public int BrojUlaza { get; set; }
             public string? Artikl { get; set; }
+            public int? JedinicaMjere { get; set; }
 
             private decimal _kolicina;
+
             public decimal Kolicina
             {
                 get => _kolicina;
                 set
                 {
-                    if(_kolicina != value)
-                    {
-                        _kolicina = value;
-                        OnPropertyChanged (nameof (Kolicina));
-                        OnPropertyChanged (nameof (MPVrijednost));
-                        OnPropertyChanged (nameof (IznosIPDV));
-                        OnPropertyChanged (nameof (ProdajnaVrijBezIPDV));
-                        OnPropertyChanged (nameof (FakVrBezPDV));
-                        OnPropertyChanged (nameof (PDVMarza));
-                        OnPropertyChanged (nameof (RazlikaCijBezPDV));
-                        OnPropertyChanged (nameof (MarzaPostotak));
-                    }
+                    if (_kolicina == value) return;
+
+                    _kolicina = value;
+
+                    OnPropertyChanged(nameof(Kolicina));
+                    OnPropertyChanged(nameof(NabavnaVrijednost));
                 }
             }
 
-            private decimal? _cijenaBezUPDV;
-            public decimal? CijenaBezUPDV
+            private decimal? _cijenaSaUPDV;
+
+            public decimal? CijenaSaUPDV
             {
-                get => _cijenaBezUPDV;
+                get => _cijenaSaUPDV;
                 set
                 {
-                    if(_cijenaBezUPDV != value)
-                    {
-                        _cijenaBezUPDV = value;
-                        OnPropertyChanged (nameof (CijenaBezUPDV));
-                        OnPropertyChanged (nameof (FakVrBezPDV));
+                    if (_cijenaSaUPDV == value) return;
 
-                    }
+                    _cijenaSaUPDV = value;
+
+                    OnPropertyChanged(nameof(CijenaSaUPDV));
+                    OnPropertyChanged(nameof(NabavnaVrijednost));
                 }
             }
 
-            public decimal? IznosBezUPDV { get; set; }
-
             private decimal? _rabat;
+
             public decimal? Rabat
             {
                 get => _rabat;
                 set
                 {
-                    if(_rabat != value)
-                    {
-                        _rabat = value;
-                        OnPropertyChanged (nameof (Rabat));
+                    if (_rabat == value) return;
 
-                    }
+                    _rabat = value;
+
+                    OnPropertyChanged(nameof(Rabat));
+                    OnPropertyChanged(nameof(NabavnaVrijednost));
                 }
             }
 
-            public int? PoreskaStopa { get; set; }
+            // Postojeća polja baze
 
-            [NotMapped]
-            public decimal? PoreskaStopaPostotak => PoreskaStopa switch
-            {
-                1 => 0,
-                2 => 17,
-                3 => 0,
-                4 => 0,
-                _ => 0
-            };
-
+            public decimal? CijenaBezUPDV { get; set; }
+            public decimal? IznosBezUPDV { get; set; }
             public decimal? IznosUPDVa { get; set; }
-            public decimal?  CijenaSaUPDV { get; set; }
-
+            public int? PoreskaStopa { get; set; }
             public decimal? Cijena { get; set; }
 
-            public int? JedinicaMjere { get; set; }
             [NotMapped]
             [JsonIgnore]
-            public string? JedinicaMjereName
+            public string? JedinicaMjereName => JedinicaMjere switch
             {
-                get
-                {
-                    return JedinicaMjere switch
-                    {
-                        1 => "kom",
-                        2 => "kg",
-                        3 => "m",
-                        4 => "m2",
-                        5 => "m3",
-                        6 => "lit",
-                        7 => "tona",
-                        8 => "g",
-                        9 => "por",
-                        10 => "pak",
-                        _ => ""
-                    };
-                }
-            }
-            // ---------------------
-            // Kalkulacije koje nisu u bazi
-            // ---------------------
+                1 => "kom",
+                2 => "kg",
+                3 => "m",
+                4 => "m2",
+                5 => "m3",
+                6 => "lit",
+                7 => "tona",
+                8 => "g",
+                9 => "por",
+                10 => "pak",
+                _ => ""
+            };
 
             [NotMapped]
-            public decimal? MPVrijednost => Kolicina * (Cijena ?? CijenaBezUPDV);
-
-            [NotMapped]
-            public decimal? IPDV => (Cijena ?? CijenaBezUPDV) * 0.1453m;
-
-            [NotMapped]
-            public decimal? IznosIPDV => Kolicina * IPDV;
-
-            [NotMapped]
-            public decimal? ProdajnaVrijBezIPDV => MPVrijednost - IznosIPDV;
-
-            [NotMapped]
-            public decimal? FakVrBezPDV => CijenaBezUPDV * Kolicina;
-
-            [NotMapped]
-            public decimal? NabavnaCijenaBezPDV => CijenaBezUPDV;
-            [NotMapped]
-            public decimal? NabavnaVrijednostBezPDV => FakVrBezPDV;
-
-            [NotMapped]
-            public decimal? PDVMarza => (MPVrijednost - NabavnaVrijednostBezPDV) * 0.1453m;
-
-            [NotMapped]
-            public decimal? RazlikaCijBezPDV => MPVrijednost - NabavnaVrijednostBezPDV - PDVMarza;
-
-
-
-
-            [NotMapped]
-            public decimal? MarzaPostotak => (ProdajnaVrijBezIPDV - FakVrBezPDV) * 100 / ProdajnaVrijBezIPDV;
+            public decimal NabavnaVrijednost =>
+                Kolicina * (CijenaSaUPDV ?? 0m) * (1m - (Rabat ?? 0m) / 100m);
 
             public event PropertyChangedEventHandler? PropertyChanged;
+
             protected void OnPropertyChanged(string propertyName) =>
-                PropertyChanged?.Invoke (this, new PropertyChangedEventArgs (propertyName));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
         }
 
-        [Table ("tblUlazStavke")]
+
+        [Table("tblUlazStavke")]
+       
         public class TblUlazStavke : INotifyPropertyChanged
         {
             [Key]
-            [DatabaseGenerated (DatabaseGeneratedOption.Identity)]
+            [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
             public int RedniBroj { get; set; }
+
             public int BrojUlaza { get; set; }
             public string? Artikl { get; set; }
 
             private decimal _kolicina;
+
             public decimal Kolicina
             {
                 get => _kolicina;
                 set
                 {
-                    if(_kolicina != value)
-                    {
-                        _kolicina = value;
-                        OnPropertyChanged (nameof (Kolicina));
-                        OnPropertyChanged (nameof (MPVrijednost));
-                        OnPropertyChanged (nameof (IznosIPDV));
-                        OnPropertyChanged (nameof (ProdajnaVrijBezIPDV));
-                        OnPropertyChanged (nameof (FakVrBezPDV));
-                        OnPropertyChanged (nameof (PDVMarza));
-                        OnPropertyChanged (nameof (RazlikaCijBezPDV));
-                        OnPropertyChanged (nameof (MarzaPostotak));
-                    }
+                    if (_kolicina == value) return;
+
+                    _kolicina = value;
+
+                    OnPropertyChanged(nameof(Kolicina));
+                    OnPropertyChanged(nameof(MPVrijednost));
+                    OnPropertyChanged(nameof(IznosIPDV));
+                    OnPropertyChanged(nameof(ProdajnaVrijBezIPDV));
+                    OnPropertyChanged(nameof(FakVrBezPDV));
+                    OnPropertyChanged(nameof(NabavnaVrijednostBezPDV));
+                    OnPropertyChanged(nameof(RazlikaCijBezPDV));
+                    OnPropertyChanged(nameof(MarzaPostotak));
                 }
             }
 
             private decimal _cijenaBezUPDV;
+
             public decimal CijenaBezUPDV
             {
                 get => _cijenaBezUPDV;
                 set
                 {
-                    if(_cijenaBezUPDV != value)
-                    {
-                        _cijenaBezUPDV = value;
-                        OnPropertyChanged (nameof (CijenaBezUPDV));
-                        OnPropertyChanged (nameof (FakVrBezPDV));
+                    if (_cijenaBezUPDV == value) return;
 
-                    }
+                    _cijenaBezUPDV = value;
+
+                    OnPropertyChanged(nameof(CijenaBezUPDV));
+                    OnPropertyChanged(nameof(FakVrBezPDV));
+                    OnPropertyChanged(nameof(NabavnaCijenaBezPDV));
+                    OnPropertyChanged(nameof(NabavnaVrijednostBezPDV));
+                    OnPropertyChanged(nameof(MPVrijednost));
+                    OnPropertyChanged(nameof(IPDV));
+                    OnPropertyChanged(nameof(IznosIPDV));
+                    OnPropertyChanged(nameof(ProdajnaVrijBezIPDV));
+                    OnPropertyChanged(nameof(RazlikaCijBezPDV));
+                    OnPropertyChanged(nameof(MarzaPostotak));
                 }
             }
 
             public decimal IznosBezUPDV { get; set; }
 
             private decimal _rabat;
+
             public decimal Rabat
             {
                 get => _rabat;
                 set
                 {
-                    if(_rabat != value)
-                    {
-                        _rabat = value;
-                        OnPropertyChanged (nameof (Rabat));
+                    if (_rabat == value) return;
 
-                    }
+                    _rabat = value;
+
+                    OnPropertyChanged(nameof(Rabat));
+                    OnPropertyChanged(nameof(NabavnaCijenaBezPDV));
+                    OnPropertyChanged(nameof(NabavnaVrijednostBezPDV));
+                    OnPropertyChanged(nameof(RazlikaCijBezPDV));
+                    OnPropertyChanged(nameof(MarzaPostotak));
                 }
             }
 
             public int? PoreskaStopa { get; set; }
 
             [NotMapped]
-            public decimal? PoreskaStopaPostotak => PoreskaStopa switch
-            {
-                1 => 0,
-                2 => 17,
-                3 => 0,
-                4 => 0,
-                _ => 0
-            };
+            [JsonIgnore]
+            public decimal? PoreskaStopaPostotak { get; set; }
 
             public decimal IznosUPDVa { get; set; }
             public decimal CijenaSaUPDV { get; set; }
@@ -1644,42 +1606,56 @@ namespace Caupo.Data
             public decimal? Cijena { get; set; }
             public int NivelacijaID { get; set; }
             public int? JedinicaMjere { get; set; }
-            [NotMapped]
-            [JsonIgnore]
-            public string? JedinicaMjereName
-            {
-                get
-                {
-                    return JedinicaMjere switch
-                    {
-                        1 => "kom",
-                        2 => "kg",
-                        3 => "m",
-                        4 => "m2",
-                        5 => "m3",
-                        6 => "lit",
-                        7 => "tona",
-                        8 => "g",
-                        9 => "por",
-                        10 => "pak",
-                        _ => ""
-                    };
-                }
-            }
             public int? VrstaArtikla { get; set; }
 
-            // ---------------------
-            // Kalkulacije koje nisu u bazi
-            // ---------------------
+            [NotMapped]
+            [JsonIgnore]
+            public string? JedinicaMjereName => JedinicaMjere switch
+            {
+                1 => "kom",
+                2 => "kg",
+                3 => "m",
+                4 => "m2",
+                5 => "m3",
+                6 => "lit",
+                7 => "tona",
+                8 => "g",
+                9 => "por",
+                10 => "pak",
+                _ => ""
+            };
+
+            // KALKULACIJA CIJENA
+
             [NotMapped]
             public bool ObracunPDV { get; set; }
+
+            [NotMapped]
+            public decimal FakVrBezPDV => CijenaBezUPDV * Kolicina;
+
+            [NotMapped]
+            public decimal NabavnaCijenaBezPDV => CijenaBezUPDV * (1m - Rabat / 100m);
+
+            [NotMapped]
+            public decimal NabavnaVrijednostBezPDV => NabavnaCijenaBezPDV * Kolicina;
 
             [NotMapped]
             public decimal MPVrijednost => Kolicina * (Cijena ?? CijenaBezUPDV);
 
             [NotMapped]
-            public decimal IPDV => ObracunPDV ? (Cijena ?? CijenaBezUPDV) * 0.1453m : 0;
+            public decimal IPDV
+            {
+                get
+                {
+                    if (!ObracunPDV)
+                        return 0m;
 
+                    if (PoreskaStopaPostotak is not decimal stopa || stopa < 0m)
+                        throw new InvalidOperationException($"Neispravna poreska stopa za artikl '{Artikl}'.");
+
+                    return (Cijena ?? CijenaBezUPDV) * stopa / (100m + stopa);
+                }
+            }
 
             [NotMapped]
             public decimal IznosIPDV => Kolicina * IPDV;
@@ -1688,26 +1664,21 @@ namespace Caupo.Data
             public decimal ProdajnaVrijBezIPDV => MPVrijednost - IznosIPDV;
 
             [NotMapped]
-            public decimal FakVrBezPDV => CijenaBezUPDV * Kolicina;
+            public decimal RazlikaCijBezPDV => ProdajnaVrijBezIPDV - NabavnaVrijednostBezPDV;
 
             [NotMapped]
-            public decimal NabavnaCijenaBezPDV => CijenaBezUPDV;
-            [NotMapped]
-            public decimal NabavnaVrijednostBezPDV => FakVrBezPDV;
-
-            [NotMapped]
-            public decimal PDVMarza => ObracunPDV ? (MPVrijednost - NabavnaVrijednostBezPDV) * 0.1453m : 0;
-
-            [NotMapped]
-            public decimal RazlikaCijBezPDV => MPVrijednost - NabavnaVrijednostBezPDV - PDVMarza;
-
-            [NotMapped]
-            public decimal MarzaPostotak => (ProdajnaVrijBezIPDV - FakVrBezPDV) * 100 / ProdajnaVrijBezIPDV;
+            public decimal MarzaPostotak => NabavnaVrijednostBezPDV == 0m
+                ? 0m
+                : RazlikaCijBezPDV * 100m / NabavnaVrijednostBezPDV;
 
             public event PropertyChangedEventHandler? PropertyChanged;
+
             protected void OnPropertyChanged(string propertyName) =>
-                PropertyChanged?.Invoke (this, new PropertyChangedEventArgs (propertyName));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
         }
+
+
+
 
 
         [Table("tblSank")]

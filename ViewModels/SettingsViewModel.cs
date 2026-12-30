@@ -28,6 +28,9 @@ namespace Caupo.ViewModels
 {
     public class SettingsViewModel : INotifyPropertyChanged
     {
+
+        internal Action? InitialSetupCompleted { get; set; }
+
         #region Win32 API - monitori
 
         [DllImport("user32.dll")]
@@ -202,12 +205,19 @@ namespace Caupo.ViewModels
             set => SetProperty(ref _email, value);
         }
 
-        private int _pdvKorisnik;
+        private int _pdvKorisnik = -1;
+
         public int PDVKorisnik
         {
             get => _pdvKorisnik;
-            set => SetProperty(ref _pdvKorisnik, value);
+            set
+            {
+                if (SetProperty(ref _pdvKorisnik, value))
+                    OnPropertyChanged(nameof(CanEditPdvNumber));
+            }
         }
+
+        public bool CanEditPdvNumber => PDVKorisnik == 1;
 
         #endregion
 
@@ -1742,9 +1752,12 @@ namespace Caupo.ViewModels
                 Email =
                     Properties.Settings.Default.Email ?? string.Empty;
 
-                PDVKorisnik =
-                    StringToYesNoIndex(
-                        Properties.Settings.Default.PDVKorisnik);
+                PDVKorisnik = Properties.Settings.Default.PDVKorisnik?.Trim().ToUpperInvariant() switch
+                {
+                    "NE" => 0,
+                    "DA" => 1,
+                    _ => -1
+                };
 
 
                 // =================================================
@@ -2128,8 +2141,6 @@ namespace Caupo.ViewModels
 
             try
             {
-               
-
                 await using (var db = new AppDbContext())
                 {
                     bool imaAktivnihPoreskihStopa = await db.PoreskeStope.AnyAsync(x => x.Aktivna);
@@ -2137,16 +2148,14 @@ namespace Caupo.ViewModels
                     if (_regionPromijenjen || !imaAktivnihPoreskihStopa)
                         await SyncPoreskeStopeFromJsonAsync(OdabranaDrzava);
                 }
+
                 await ImportCatalogAsync("articles.json");
-                // =================================================
+
                 // DRŽAVA
-                // =================================================
 
                 Properties.Settings.Default.Country = OdabranaDrzava.ToString();
 
-                // =================================================
                 // FIRMA
-                // =================================================
 
                 Properties.Settings.Default.Firma = Firma?.Trim() ?? string.Empty;
                 Properties.Settings.Default.Adresa = Adresa?.Trim() ?? string.Empty;
@@ -2157,15 +2166,11 @@ namespace Caupo.ViewModels
                 Properties.Settings.Default.Email = Email?.Trim() ?? string.Empty;
                 Properties.Settings.Default.PDVKorisnik = YesNoIndexToString(PDVKorisnik);
 
-                // =================================================
                 // FEDERACIJA BiH
-                // =================================================
 
                 Properties.Settings.Default.TringServerIpAddress = TringServerIpAddress?.Trim() ?? string.Empty;
 
-                // =================================================
                 // REPUBLIKA SRPSKA
-                // =================================================
 
                 Properties.Settings.Default.LPFR_IP = LPFRIP?.Trim() ?? string.Empty;
                 Properties.Settings.Default.LPFR_Key = LPFRKey?.Trim() ?? string.Empty;
@@ -2173,9 +2178,7 @@ namespace Caupo.ViewModels
                 Properties.Settings.Default.ExterniPrinter = YesNoIndexToString(ExterniPrinter);
                 Properties.Settings.Default.SirinaTrake = SirinaTrake ?? "80";
 
-                // =================================================
                 // HRVATSKA
-                // =================================================
 
                 Properties.Settings.Default.DemoServerUrl = DemoServerUrl?.Trim() ?? string.Empty;
                 Properties.Settings.Default.ProductionSeverUrl = ProductionServerUrl?.Trim() ?? string.Empty;
@@ -2187,16 +2190,12 @@ namespace Caupo.ViewModels
                 Properties.Settings.Default.CerificatePassword = CertificatePassword ?? string.Empty;
                 Properties.Settings.Default.PnpStopa = PnpStopa?.Trim() ?? string.Empty;
 
-                // =================================================
                 // SRBIJA - OPŠTE
-                // =================================================
 
                 Properties.Settings.Default.SrbijaPfrType = SrbijaPfrType?.Trim() ?? string.Empty;
                 Properties.Settings.Default.SrbijaEnvironment = SrbijaEnvironment?.Trim() ?? string.Empty;
 
-                // =================================================
                 // SRBIJA - VPFR
-                // =================================================
 
                 Properties.Settings.Default.SrbijaVPFRUrl = SrbijaVPFRUrl?.Trim() ?? string.Empty;
                 Properties.Settings.Default.SrbijaCertificateName = SrbijaCertificateName?.Trim() ?? string.Empty;
@@ -2204,18 +2203,14 @@ namespace Caupo.ViewModels
                 Properties.Settings.Default.SrbijaPAC = SrbijaPAC?.Trim() ?? string.Empty;
                 Properties.Settings.Default.SrbijaAcceptLanguage = SrbijaAcceptLanguage?.Trim() ?? string.Empty;
 
-                // =================================================
                 // SRBIJA - LPFR
-                // =================================================
 
                 Properties.Settings.Default.SrbijaLPFRToken = SrbijaLPFRToken?.Trim() ?? string.Empty;
                 Properties.Settings.Default.SrbijaLPFRUrl = SrbijaLPFRUrl?.Trim() ?? string.Empty;
                 Properties.Settings.Default.SrbijaLPFRPin = SrbijaLPFRPin?.Trim() ?? string.Empty;
                 Properties.Settings.Default.SrbijaLPFRJid = SrbijaLPFRJid?.Trim() ?? string.Empty;
 
-                // =================================================
                 // APLIKACIJA
-                // =================================================
 
                 // Properties.Settings.Default.DbPath = DbPath?.Trim() ?? string.Empty;
 
@@ -2228,6 +2223,7 @@ namespace Caupo.ViewModels
                 Properties.Settings.Default.BlokKopija = BrojKopijaBloka ?? "1";
                 Properties.Settings.Default.ProdajaMinus = YesNoIndexToString(ProdajaMinus);
                 Properties.Settings.Default.MultiUser = YesNoIndexToString(MultiUser);
+
                 Properties.Settings.Default.Tema = Tema switch
                 {
                     0 => "Tamna",
@@ -2235,33 +2231,38 @@ namespace Caupo.ViewModels
                     2 => "Plava",
                     _ => "Tamna"
                 };
+
                 Properties.Settings.Default.ServerIP = ServerIP?.Trim() ?? string.Empty;
                 Properties.Settings.Default.DisplayKuhinja = (SelectedMonitor?.Index ?? 0).ToString();
                 Properties.Settings.Default.FooterRacuna = FooterRacuna;
 
-                // =================================================
                 // SPREMANJE
-                // =================================================
 
                 Properties.Settings.Default.Save();
 
                 Globals.CurrentDbPath = DbPath?.Trim() ?? string.Empty;
 
                 ShowInfo("Podešavanja su spremljena!");
-
-                var page = new HomePage
-                {
-                    DataContext = new HomeViewModel()
-                };
-
-                PageNavigator.NavigateWithFade(page);
-                await Task.CompletedTask;
             }
             catch (Exception ex)
             {
                 Debug.WriteLine($"[Settings] Greška pri spremanju: {ex}");
                 ShowError("Greška pri spremanju podešavanja:\n\n" + ex.Message);
+                return;
             }
+
+            if (InitialSetupCompleted != null)
+            {
+                InitialSetupCompleted.Invoke();
+                return;
+            }
+
+            var page = new HomePage
+            {
+                DataContext = new HomeViewModel()
+            };
+
+            PageNavigator.NavigateWithFade(page);
         }
 
         #endregion
@@ -2306,12 +2307,15 @@ namespace Caupo.ViewModels
             }
 
 
-            if (PDVKorisnik == 1 &&
-               string.IsNullOrWhiteSpace(PDV))
+            if (PDVKorisnik is not (0 or 1))
             {
-                ShowError(
-                    "Unesite PDV broj.");
+                ShowError("Odaberite da li ste PDV obveznik.");
+                return false;
+            }
 
+            if (PDVKorisnik == 1 && !ShowHR && string.IsNullOrWhiteSpace(PDV))
+            {
+                ShowError("Unesite PDV broj.");
                 return false;
             }
 

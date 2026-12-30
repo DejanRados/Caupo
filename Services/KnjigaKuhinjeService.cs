@@ -1,5 +1,4 @@
-﻿
-using Caupo.Data;
+﻿using Caupo.Data;
 using Caupo.Models;
 using Microsoft.EntityFrameworkCore;
 using System.Diagnostics;
@@ -21,6 +20,7 @@ namespace Caupo.Services
         public async Task SinhronizujDoDanasAsync()
         {
             await SyncLock.WaitAsync();
+
             try
             {
                 DateTime danas = DateTime.Today;
@@ -32,18 +32,17 @@ namespace Caupo.Services
 
                 DateTime? prviRacun = await (
                     from r in _db.Racuni.AsNoTracking()
-                    join s in _db.RacunStavka.AsNoTracking()
-                        on r.BrojRacuna equals s.BrojRacuna
-                    where s.VrstaArtikla == 1
-                       && r.TipRacuna != "Storno"
+                    join s in _db.RacunStavka.AsNoTracking() on r.BrojRacuna equals s.BrojRacuna
+                    where s.VrstaArtikla == 1 && r.TipRacuna != "Storno"
                     select (DateTime?)r.Datum
                 ).MinAsync();
 
                 DateTime? prviDatum = null;
+
                 if (prviUlaz.HasValue)
                     prviDatum = prviUlaz.Value.Date;
-                if (prviRacun.HasValue &&
-                    (!prviDatum.HasValue || prviRacun.Value.Date < prviDatum))
+
+                if (prviRacun.HasValue && (!prviDatum.HasValue || prviRacun.Value.Date < prviDatum))
                     prviDatum = prviRacun.Value.Date;
 
                 DateTime? zadnji = await _db.KnjigaKuhinje
@@ -58,37 +57,27 @@ namespace Caupo.Services
                     .FirstOrDefaultAsync();
 
                 if (zadnji.HasValue && zadnji.Value.Date > danas)
-                    throw new InvalidOperationException(
-                        "Knjiga kuhinje sadrži datum u budućnosti.");
+                    throw new InvalidOperationException("Knjiga kuhinje sadrži datum u budućnosti.");
 
                 DateTime od;
 
                 if (!zadnji.HasValue)
-                {
                     od = prviDatum ?? danas;
-                }
                 else if (zadnji.Value.Date < danas)
-                {
                     od = zadnji.Value.Date.AddDays(1);
-                }
                 else
-                {
                     od = danas;
-                }
 
                 if (promjena.HasValue && promjena.Value.Date < od)
                     od = promjena.Value.Date;
 
-                if (prviDatum.HasValue && !zadnji.HasValue &&
-                    prviDatum.Value.Date < od)
+                if (prviDatum.HasValue && !zadnji.HasValue && prviDatum.Value.Date < od)
                     od = prviDatum.Value.Date;
 
                 if (od > danas)
                     od = danas;
 
-                Debug.WriteLine(
-                    $"[KUHINJA] Sinhronizacija {od:dd.MM.yyyy} - {danas:dd.MM.yyyy}, " +
-                    $"promjena: {promjena:dd.MM.yyyy}");
+                Debug.WriteLine($"[KUHINJA] Sinhronizacija {od:dd.MM.yyyy} - {danas:dd.MM.yyyy}, promjena: {promjena:dd.MM.yyyy}");
 
                 await ObracunajPeriodAsync(od, danas, promjena);
             }
@@ -98,16 +87,14 @@ namespace Caupo.Services
             }
         }
 
-        private async Task ObracunajPeriodAsync(
-            DateTime od, DateTime doDatuma, DateTime? evidentiranaPromjena)
+        private async Task ObracunajPeriodAsync(DateTime od, DateTime doDatuma, DateTime? evidentiranaPromjena)
         {
             od = od.Date;
             doDatuma = doDatuma.Date;
 
             var materijal = await _db.Repromaterijal
                 .AsNoTracking()
-                .Where(x => x.Repromaterijal != null &&
-                            x.Repromaterijal != "")
+                .Where(x => x.Repromaterijal != null && x.Repromaterijal != "")
                 .OrderBy(x => x.Repromaterijal)
                 .ToListAsync();
 
@@ -115,11 +102,9 @@ namespace Caupo.Services
                 .ToHashSet(StringComparer.Ordinal);
 
             if (nazivi.Count != materijal.Count)
-                throw new InvalidOperationException(
-                    "Postoje dupli nazivi repromaterijala.");
+                throw new InvalidOperationException("Postoje dupli nazivi repromaterijala.");
 
-            var stanje = new Dictionary<string, decimal>(
-                StringComparer.Ordinal);
+            var stanje = new Dictionary<string, decimal>(StringComparer.Ordinal);
 
             DateTime prethodni = od.AddDays(-1);
 
@@ -141,13 +126,11 @@ namespace Caupo.Services
                     .AnyAsync(x => x.Datum < od);
 
                 if (imaStarijih)
-                    throw new InvalidOperationException(
-                        $"Nedostaje dnevni list za {prethodni:dd.MM.yyyy}.");
+                    throw new InvalidOperationException($"Nedostaje dnevni list za {prethodni:dd.MM.yyyy}.");
 
                 var ranijiUlazi = await (
                     from u in _db.UlazRepromaterijal.AsNoTracking()
-                    join s in _db.UlazRepromaterijalStavka.AsNoTracking()
-                        on u.BrojUlaza equals s.BrojUlaza
+                    join s in _db.UlazRepromaterijalStavka.AsNoTracking() on u.BrojUlaza equals s.BrojUlaza
                     where u.Datum < od
                     group s by s.Artikl into g
                     select new
@@ -164,8 +147,7 @@ namespace Caupo.Services
 
             var spremljeni = await _db.KnjigaKuhinje
                 .AsNoTracking()
-                .Where(x => x.Datum >= od &&
-                            x.Datum < doDatuma.AddDays(1))
+                .Where(x => x.Datum >= od && x.Datum < doDatuma.AddDays(1))
                 .ToListAsync();
 
             var poDanu = spremljeni
@@ -178,6 +160,9 @@ namespace Caupo.Services
 
             var normativi = await _db.Normativ.AsNoTracking()
                 .ToListAsync();
+
+            var dobavljaci = await _db.Dobavljaci.AsNoTracking()
+                .ToDictionaryAsync(x => x.IdDobavljaca.ToString(), x => x.Dobavljac);
 
             var artiklPoId = artikli.ToDictionary(x => x.IdArtikla);
 
@@ -199,8 +184,7 @@ namespace Caupo.Services
 
                 var ulazi = await (
                     from u in _db.UlazRepromaterijal.AsNoTracking()
-                    join s in _db.UlazRepromaterijalStavka.AsNoTracking()
-                        on u.BrojUlaza equals s.BrojUlaza
+                    join s in _db.UlazRepromaterijalStavka.AsNoTracking() on u.BrojUlaza equals s.BrojUlaza
                     where u.Datum >= dan && u.Datum < sutra
                     select new
                     {
@@ -213,26 +197,20 @@ namespace Caupo.Services
 
                 Dictionary<string, decimal> utroseno;
 
-                if (dan < DateTime.Today &&
-                    poDanu.TryGetValue(dan, out var sacuvani) &&
-                    sacuvani.Count > 0)
+                if (dan < DateTime.Today && poDanu.TryGetValue(dan, out var sacuvani) && sacuvani.Count > 0)
                 {
                     utroseno = sacuvani
                         .Where(x => x.Artikl != null)
-                        .ToDictionary(
-                            x => x.Artikl!,
-                            x => x.Utroseno ?? 0m,
-                            StringComparer.Ordinal);
+                        .ToDictionary(x => x.Artikl!, x => x.Utroseno ?? 0m, StringComparer.Ordinal);
                 }
                 else
                 {
                     var prodaja = await (
                         from r in _db.Racuni.AsNoTracking()
-                        join s in _db.RacunStavka.AsNoTracking()
-                            on r.BrojRacuna equals s.BrojRacuna
+                        join s in _db.RacunStavka.AsNoTracking() on r.BrojRacuna equals s.BrojRacuna
                         where r.Datum >= dan && r.Datum < sutra
-                           && r.TipRacuna != "Storno"
-                           && s.VrstaArtikla == 1
+                            && r.TipRacuna != "Storno"
+                            && s.VrstaArtikla == 1
                         select new
                         {
                             s.IdArtikla,
@@ -243,13 +221,12 @@ namespace Caupo.Services
 
                     var refund = await (
                         from r in _db.Racuni.AsNoTracking()
-                        join s in _db.RacunStavka.AsNoTracking()
-                            on r.BrojRacuna equals s.BrojRacuna
+                        join s in _db.RacunStavka.AsNoTracking() on r.BrojRacuna equals s.BrojRacuna
                         where r.Reklamiran == "DA"
-                           && r.DatumRefundRacuna >= dan
-                           && r.DatumRefundRacuna < sutra
-                           && r.TipRacuna != "Storno"
-                           && s.VrstaArtikla == 1
+                            && r.DatumRefundRacuna >= dan
+                            && r.DatumRefundRacuna < sutra
+                            && r.TipRacuna != "Storno"
+                            && s.VrstaArtikla == 1
                         select new
                         {
                             s.IdArtikla,
@@ -258,51 +235,43 @@ namespace Caupo.Services
                         }
                     ).ToListAsync();
 
-                    utroseno = new Dictionary<string, decimal>(
-                        StringComparer.Ordinal);
+                    utroseno = new Dictionary<string, decimal>(StringComparer.Ordinal);
 
-                    void DodajPotrosnju(
-                        int id, string? naziv, decimal? kolicina, int znak)
+                    void DodajPotrosnju(int id, string? naziv, decimal? kolicina, int znak)
                     {
                         if (!artiklPoId.TryGetValue(id, out var art) &&
-                            (naziv == null ||
-                             !artiklPoNazivu.TryGetValue(naziv, out art)))
-                            throw new InvalidOperationException(
-                                $"Jelo '{naziv}' nije pronađeno.");
+                            (naziv == null || !artiklPoNazivu.TryGetValue(naziv, out art)))
+                            throw new InvalidOperationException($"Jelo '{naziv}' nije pronađeno.");
 
                         if (!normPoId.TryGetValue(art.IdArtikla, out var recept))
-                            throw new InvalidOperationException(
-                                $"Jelo '{art.Artikl}' nema normativ.");
+                            throw new InvalidOperationException($"Jelo '{art.Artikl}' nema normativ.");
 
                         foreach (var n in recept)
                         {
                             string namirnica = n.Repromaterijal!;
 
                             if (!nazivi.Contains(namirnica))
-                                throw new InvalidOperationException(
-                                    $"Namirnica '{namirnica}' nije pronađena.");
+                                throw new InvalidOperationException($"Namirnica '{namirnica}' nije pronađena.");
 
-                            utroseno[namirnica] =
-                                utroseno.GetValueOrDefault(namirnica)
-                                + znak * (kolicina ?? 0m) *
-                                (n.Kolicina ?? 0m);
+                            utroseno[namirnica] = utroseno.GetValueOrDefault(namirnica)
+                                + znak * (kolicina ?? 0m) * (n.Kolicina ?? 0m);
                         }
                     }
 
                     foreach (var x in prodaja)
-                        DodajPotrosnju(
-                            x.IdArtikla, x.Artikl, x.Kolicina, 1);
+                        DodajPotrosnju(x.IdArtikla, x.Artikl, x.Kolicina, 1);
 
                     foreach (var x in refund)
-                        DodajPotrosnju(
-                            x.IdArtikla, x.Artikl, x.Kolicina, -1);
+                        DodajPotrosnju(x.IdArtikla, x.Artikl, x.Kolicina, -1);
                 }
 
                 foreach (var n in materijal)
                 {
                     string naziv = n.Repromaterijal!;
+
                     var nabavke = ulazi
-                        .Where(x => x.Artikl == naziv).ToList();
+                        .Where(x => x.Artikl == naziv)
+                        .ToList();
 
                     decimal pocetno = stanje.GetValueOrDefault(naziv);
                     decimal primljeno = nabavke.Sum(x => x.Kolicina);
@@ -321,31 +290,33 @@ namespace Caupo.Services
                         Utroseno = trosak,
                         Zaliha = kraj,
                         Cijena = n.NabavnaCijena,
+
                         Dobavljac = string.Join(", ",
-                            nabavke.Select(x => x.Dobavljac)
-                                .Where(x => !string.IsNullOrWhiteSpace(x))
-                                .Distinct()),
+                            nabavke.Select(x =>
+                                x.Dobavljac != null
+                                    ? dobavljaci.GetValueOrDefault(x.Dobavljac)
+                                    : null)
+                            .Where(x => !string.IsNullOrWhiteSpace(x))
+                            .Distinct()),
+
                         BrojFakture = string.Join(", ",
                             nabavke.Select(x => x.BrojFakture)
-                                .Where(x => !string.IsNullOrWhiteSpace(x))
-                                .Distinct())
+                            .Where(x => !string.IsNullOrWhiteSpace(x))
+                            .Distinct())
                     });
 
                     stanje[naziv] = kraj;
                 }
 
-                Debug.WriteLine(
-                    $"[KUHINJA] Obračunat {dan:dd.MM.yyyy}");
+                Debug.WriteLine($"[KUHINJA] Obračunat {dan:dd.MM.yyyy}");
             }
 
-            await using var transakcija =
-                await _db.Database.BeginTransactionAsync();
+            await using var transakcija = await _db.Database.BeginTransactionAsync();
 
             try
             {
                 var stari = await _db.KnjigaKuhinje
-                    .Where(x => x.Datum >= od &&
-                                x.Datum < doDatuma.AddDays(1))
+                    .Where(x => x.Datum >= od && x.Datum < doDatuma.AddDays(1))
                     .ToListAsync();
 
                 _db.KnjigaKuhinje.RemoveRange(stari);
@@ -361,8 +332,7 @@ namespace Caupo.Services
 
                     if (kontrola != null &&
                         kontrola.DatumPromjeneStanja.HasValue &&
-                        kontrola.DatumPromjeneStanja.Value.Date ==
-                            evidentiranaPromjena.Value.Date)
+                        kontrola.DatumPromjeneStanja.Value.Date == evidentiranaPromjena.Value.Date)
                     {
                         kontrola.DatumPromjeneStanja = null;
                         await _db.SaveChangesAsync();
@@ -379,14 +349,12 @@ namespace Caupo.Services
             }
         }
 
-        public async Task<List<StavkaKnjigeKuhinje>>
-            GetKnjigaZaDanAsync(DateTime datum)
+        public async Task<List<StavkaKnjigeKuhinje>> GetKnjigaZaDanAsync(DateTime datum)
         {
             DateTime dan = datum.Date;
 
             var redovi = await _db.KnjigaKuhinje.AsNoTracking()
-                .Where(x => x.Datum >= dan &&
-                            x.Datum < dan.AddDays(1))
+                .Where(x => x.Datum >= dan && x.Datum < dan.AddDays(1))
                 .OrderBy(x => x.Artikl)
                 .ToListAsync();
 
@@ -407,19 +375,17 @@ namespace Caupo.Services
             }).ToList();
         }
 
-        public async Task<List<(string Naziv, decimal Kolicina,
-            decimal Vrijednost)>> GetJelaZaDanAsync(DateTime datum)
+        public async Task<List<(string Naziv, decimal Kolicina, decimal Vrijednost)>> GetJelaZaDanAsync(DateTime datum)
         {
             DateTime dan = datum.Date;
 
             var jela = await (
                 from r in _db.Racuni.AsNoTracking()
-                join s in _db.RacunStavka.AsNoTracking()
-                    on r.BrojRacuna equals s.BrojRacuna
-                where r.Datum >= dan &&
-                      r.Datum < dan.AddDays(1) &&
-                      r.TipRacuna != "Storno" &&
-                      s.VrstaArtikla == 1
+                join s in _db.RacunStavka.AsNoTracking() on r.BrojRacuna equals s.BrojRacuna
+                where r.Datum >= dan
+                    && r.Datum < dan.AddDays(1)
+                    && r.TipRacuna != "Storno"
+                    && s.VrstaArtikla == 1
                 group s by s.Artikl into g
                 select new
                 {

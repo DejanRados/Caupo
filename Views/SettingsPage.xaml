@@ -299,6 +299,7 @@
 
                                     <TextBox x:Name="txtPDV"
                                          Text="{Binding PDV, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         IsEnabled="{Binding CanEditPdvNumber}"
                                          Style="{DynamicResource TextBoxCustom}"
                                          Foreground="{DynamicResource GlobalFontColor}"
                                          Background="Transparent"

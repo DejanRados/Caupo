@@ -10,29 +10,38 @@ using static Caupo.ViewModels.SuppliersViewModel;
 
 namespace Caupo.Views
 {
-
     public partial class SuppliersPage : UserControl
     {
         private SuppliersViewModel viewModel;
+
         public SuppliersPage()
         {
-
-
             InitializeComponent();
+
+            string country = Properties.Settings.Default.Country;
+
+            string taxIdLabel = country switch
+            {
+                "Srbija" => "PIB",
+                "Hrvatska" => "OIB",
+                _ => "JIB"
+            };
+
+            TaxIdColumn.Header = taxIdLabel;
+            TaxIdDetailLabel.Text = taxIdLabel;
+
+            PdvNumberColumn.Visibility = country == "Srbija" ? Visibility.Collapsed : Visibility.Visible;
+            PdvNumberDetail.Visibility = country == "Srbija" ? Visibility.Collapsed : Visibility.Visible;
+
+            PdvNumberColumn.Header = country == "Hrvatska" ? "PDV ID" : "PDV broj";
+            PdvNumberDetailLabel.Text = country == "Hrvatska" ? "PDV ID" : "PDV broj";
+
             viewModel = new SuppliersViewModel();
             DataContext = viewModel;
 
-            // --- OVDJE DODAŠ LISTENER ---
             viewModel.PropertyChanged += ViewModel_PropertyChanged;
-
-
-            if (DataContext is SuppliersViewModel vm)
-            {
-                vm.OpenSupplierPopupRequested += OpenSupplierPopup;
-            }
+            viewModel.OpenSupplierPopupRequested += OpenSupplierPopup;
         }
-
-
 
         private void ApplyBlur()
         {
@@ -44,44 +53,38 @@ namespace Caupo.Views
             MainContent.Effect = null;
         }
 
-
         private TblDobavljaci? OpenSupplierPopup(TblDobavljaci? supplier)
         {
             ApplyBlur();
 
-            SupplierPopup popup =
-                supplier == null
-                    ? new SupplierPopup()
-                    : new SupplierPopup(supplier);
+            SupplierPopup popup = supplier == null
+                ? new SupplierPopup()
+                : new SupplierPopup(supplier);
 
-            var result = popup.Open(); // ShowDialog
+            var result = popup.Open();
 
             RemoveBlur();
 
             return result;
         }
 
-
-
-
         private void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
-            Debug.WriteLine("Trigerovan  private void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)");
-            if (e.PropertyName == "NewSupplier")
+            if (e.PropertyName == nameof(SuppliersViewModel.NewSupplier))
             {
-                Debug.WriteLine("(e.PropertyName == NewSupplier");
                 if (viewModel.NewSupplier != null)
                 {
-
                     Application.Current.Dispatcher.InvokeAsync(() =>
                     {
                         ListaDobavljaca.SelectedItem = viewModel.NewSupplier;
                         ListaDobavljaca.ScrollIntoView(viewModel.NewSupplier);
                     }, System.Windows.Threading.DispatcherPriority.Background);
+
                     viewModel.FilterItems("");
                 }
             }
         }
+
         private void CloseButton_Click(object sender, RoutedEventArgs e)
         {
             var page = new HomePage();
@@ -89,11 +92,10 @@ namespace Caupo.Views
             PageNavigator.NavigateWithFade(page);
         }
 
-
-
         private async void ListaDobavljaca_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             var selectedItem = ListaDobavljaca.SelectedItem as TblDobavljaci;
+
             if (selectedItem != null)
             {
                 if (DataContext is SuppliersViewModel viewModel)
@@ -105,7 +107,6 @@ namespace Caupo.Views
                 }
             }
         }
-
 
         private void SupplierSearchBar_SuggestionSelected(object? sender, Caupo.UserControls.SearchSuggestionSelectedEventArgs e)
         {
@@ -124,7 +125,6 @@ namespace Caupo.Views
                 ListaDobavljaca.ScrollIntoView(supplier);
         }
 
-
         private void ListaUlaza_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (ListaUlaza.SelectedItem is StockInList ulaz)
@@ -133,12 +133,8 @@ namespace Caupo.Views
             }
         }
 
-
-
-
-        private async void OpenStockInPage(StockInList ulaz)
+        private void OpenStockInPage(StockInList ulaz)
         {
-            //Window pageToOpen;
             if (DataContext is SuppliersViewModel viewModel)
             {
                 if (ulaz.Tip == "Piće")
@@ -147,27 +143,24 @@ namespace Caupo.Views
                         return;
 
                     var beveragepage = new BeverageInPage(viewModel.SelectedStockIn.BrojUlaza);
+
                     Debug.WriteLine("Otvara stranicu sa selektovanim ulazom broj: " + viewModel.SelectedStockIn.BrojUlaza);
+
                     beveragepage.OpenedFromSupplier = true;
                     beveragepage.PreviousPage = this;
+
                     PageNavigator.Navigate?.Invoke(beveragepage);
                 }
                 else if (ulaz.Tip == "Namirnice")
                 {
                     var foodpage = new FoodInPage(viewModel.SelectedStockIn.BrojUlaza);
+
                     foodpage.OpenedFromSupplier = true;
                     foodpage.PreviousPage = this;
+
                     PageNavigator.Navigate?.Invoke(foodpage);
                 }
-                else
-                {
-                    return; // nepoznat tip
-                }
-
             }
         }
-
-
     }
-
 }

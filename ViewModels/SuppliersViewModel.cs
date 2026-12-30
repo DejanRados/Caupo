@@ -12,102 +12,86 @@ using System.Windows.Input;
 using SearchSuggestion = Caupo.UserControls.SearchSuggestion;
 using static Caupo.Data.DatabaseTables;
 
-
 namespace Caupo.ViewModels
 {
     public class SuppliersViewModel : INotifyPropertyChanged
     {
-
         public class StockInList
         {
             public int BrojUlaza { get; set; }
             public DateTime Datum { get; set; }
-            public string Tip { get; set; }
-            public string BrojFakture { get; set; }
-            public string Radnik { get; set; }
-            public string RadnikName { get; set; }
+            public string Tip { get; set; } = string.Empty;
+            public string BrojFakture { get; set; } = string.Empty;
+            public string Radnik { get; set; } = string.Empty;
+            public string RadnikName { get; set; } = string.Empty;
         }
 
-
-        public ObservableCollection<DatabaseTables.TblDobavljaci> Suppliers { get; set; } = new ObservableCollection<DatabaseTables.TblDobavljaci>();
-        public ObservableCollection<StockInList> StockIn { get; set; } = new ObservableCollection<StockInList>();
-
+        public ObservableCollection<TblDobavljaci> Suppliers { get; set; } = new();
+        public ObservableCollection<StockInList> StockIn { get; set; } = new();
 
         private StockInList? _selectedStockIn;
+
         public StockInList? SelectedStockIn
         {
             get => _selectedStockIn;
             set
             {
-                if (_selectedStockIn != value)
-                {
-                    _selectedStockIn = value;
-                    OnPropertyChanged(nameof(SelectedStockIn));
+                if (_selectedStockIn == value) return;
 
-                }
+                _selectedStockIn = value;
+                OnPropertyChanged();
             }
         }
 
-        private DatabaseTables.TblDobavljaci? _selectedSupplier;
-        public DatabaseTables.TblDobavljaci? SelectedSupplier
+        private TblDobavljaci? _selectedSupplier;
+
+        public TblDobavljaci? SelectedSupplier
         {
             get => _selectedSupplier;
             set
             {
-                if (_selectedSupplier != value)
-                {
-                    _selectedSupplier = value;
-                    OnPropertyChanged(nameof(SelectedSupplier));
-                    _ = LoadStockInSupplier(value);
-                    //  (EditCommand as RelayCommand)?.NotifyCanExecuteChanged();
-                    //  (DeleteCommand as RelayCommand)?.NotifyCanExecuteChanged();
+                if (_selectedSupplier == value) return;
 
-                }
+                _selectedSupplier = value;
+
+                OnPropertyChanged();
+                (EditCommand as RelayCommand)?.NotifyCanExecuteChanged();
+                (DeleteCommand as RelayCommand)?.NotifyCanExecuteChanged();
+
+                _ = LoadStockInSupplier(value);
             }
         }
 
-        private DatabaseTables.TblFirma? _firma;
-        public DatabaseTables.TblFirma? Firma
+        private TblFirma? _firma;
+
+        public TblFirma? Firma
         {
             get => _firma;
             set
             {
                 _firma = value;
-                OnPropertyChanged(nameof(Firma)); // ako implementiraš INotifyPropertyChanged
+                OnPropertyChanged();
             }
         }
 
-
-
-        /*   private ObservableCollection<TblDobavljaci>? suppliersFilter;
-           public ObservableCollection<TblDobavljaci>? SuppliersFilter
-           {
-               get => suppliersFilter;
-               set
-               {
-                   suppliersFilter = value;
-                   OnPropertyChanged(nameof(SuppliersFilter));
-               }
-           }*/
-
         public string? _searchText;
+
         public string? SearchText
         {
             get => _searchText;
             set
             {
-                if (_searchText != value)
-                {
-                    _searchText = value;
-                    OnPropertyChanged(nameof(SearchText));
-                    Debug.WriteLine($"SearchText changed to: ");  // Dodaj log za testiranje
-                    FilterItems(_searchText);
-                }
+                if (_searchText == value) return;
+
+                _searchText = value;
+                OnPropertyChanged();
+                FilterItems(value);
             }
         }
 
-        private TblDobavljaci _newSupplier;
-        public TblDobavljaci NewSupplier
+        private TblDobavljaci? _newSupplier;
+
+        public TblDobavljaci? NewSupplier
         {
             get => _newSupplier;
             set
@@ -118,12 +102,14 @@ namespace Caupo.ViewModels
         }
 
         private bool _isSuggestionsOpen;
+
         public bool IsSuggestionsOpen
         {
             get => _isSuggestionsOpen;
             set
             {
                 if (_isSuggestionsOpen == value) return;
+
                 _isSuggestionsOpen = value;
                 OnPropertyChanged();
             }
@@ -134,218 +120,262 @@ namespace Caupo.ViewModels
         public ICommand NextSupplierCommand { get; }
         public ICommand LastSupplierCommand { get; }
 
-        private List<TblDobavljaci> FilteredSuppliers =>
-            SuppliersFilter.Cast<TblDobavljaci>().ToList();
-
-        private void NavigateSupplier(int index)
-        {
-            var items = FilteredSuppliers;
-            if (index < 0 || index >= items.Count) return;
-            SelectedSupplier = items[index];
-        }
-
-        private void NavigateSupplierRelative(int step)
-        {
-            var items = FilteredSuppliers;
-            if (items.Count == 0) return;
-            int index = SelectedSupplier == null ? -1 : items.IndexOf(SelectedSupplier);
-            if (index < 0) index = step > 0 ? -1 : items.Count;
-            NavigateSupplier(index + step);
-        }
-
         public ICommand AddCommand { get; }
         public ICommand EditCommand { get; }
         public ICommand DeleteCommand { get; }
 
         public ICollectionView SuppliersFilter { get; private set; }
 
+        private List<TblDobavljaci> FilteredSuppliers =>
+            SuppliersFilter.Cast<TblDobavljaci>().ToList();
 
         public IEnumerable<SearchSuggestion> SearchSuggestions =>
-            SuppliersFilter.Cast<TblDobavljaci>().Select(supplier => new SearchSuggestion
-            {
-                Title = supplier.Dobavljac ?? string.Empty,
-                Subtitle = supplier.Mjesto ?? string.Empty,
-                Detail = supplier.JIB ?? string.Empty,
-                Item = supplier
-            });
+            SuppliersFilter.Cast<TblDobavljaci>().Select(supplier =>
+                new SearchSuggestion
+                {
+                    Title = supplier.Dobavljac ?? string.Empty,
+                    Subtitle = supplier.Mjesto ?? string.Empty,
+                    Detail = supplier.JIB ?? string.Empty,
+                    Item = supplier
+                });
 
         public event Func<TblDobavljaci?, TblDobavljaci?>? OpenSupplierPopupRequested;
+        public event EventHandler<string?>? ErrorOccurred;
+        public event PropertyChangedEventHandler? PropertyChanged;
+
         public SuppliersViewModel()
         {
-
-
-            Suppliers = new ObservableCollection<TblDobavljaci>();
-            //SuppliersFilter = new ObservableCollection<TblDobavljaci>();
             SuppliersFilter = CollectionViewSource.GetDefaultView(Suppliers);
-            StockIn = new ObservableCollection<StockInList>();
 
             FirstSupplierCommand = new RelayCommand(() => NavigateSupplier(0));
             PreviousSupplierCommand = new RelayCommand(() => NavigateSupplierRelative(-1));
             NextSupplierCommand = new RelayCommand(() => NavigateSupplierRelative(1));
-            LastSupplierCommand = new RelayCommand(() => NavigateSupplier(FilteredSuppliers.Count - 1));
+            LastSupplierCommand = new RelayCommand(() =>
+                NavigateSupplier(FilteredSuppliers.Count - 1));
+
             AddCommand = new RelayCommand(AddDobavljac);
             EditCommand = new RelayCommand(EditDobavljac, () => SelectedSupplier != null);
             DeleteCommand = new RelayCommand(DeleteDobavljac, () => SelectedSupplier != null);
+
             Start();
-            Debug.WriteLine("SearchText = " + SearchText);
         }
 
-        // ADD
+        private async void Start()
+        {
+            await LoadSuppliersAsync();
+            await LoadFirmaAsync();
+        }
+
+        private void NavigateSupplier(int index)
+        {
+            var items = FilteredSuppliers;
+
+            if (index < 0 || index >= items.Count) return;
+
+            SelectedSupplier = items[index];
+        }
+
+        private void NavigateSupplierRelative(int step)
+        {
+            var items = FilteredSuppliers;
+
+            if (items.Count == 0) return;
+
+            int index = SelectedSupplier == null ? -1 : items.IndexOf(SelectedSupplier);
+
+            if (index < 0)
+                index = step > 0 ? -1 : items.Count;
+
+            NavigateSupplier(index + step);
+        }
+
+        // DODAVANJE
+
         private async void AddDobavljac()
         {
-            //var popup = new SupplierPopup ();
-            //var novi = popup.Open ();
-
             var novi = OpenSupplierPopupRequested?.Invoke(null);
-            if (novi != null)
+
+            if (novi == null) return;
+
+            try
             {
-                Debug.WriteLine("Popup vratio novog dobavljaca: " + novi.Dobavljac);
                 using var db = new AppDbContext();
+
                 await db.Dobavljaci.AddAsync(novi);
                 await db.SaveChangesAsync();
-                Debug.WriteLine("await db.Dobavljaci.AddAsync(novi); " + novi.Dobavljac);
+
                 Suppliers.Add(novi);
-                Debug.WriteLine(" Suppliers.Add(novi); " + novi.Dobavljac);
+
                 SelectedSupplier = novi;
                 NewSupplier = novi;
             }
+            catch (Exception ex)
+            {
+                ShowError("Dodavanje dobavljača nije uspjelo.", ex);
+            }
         }
 
-        // EDIT
+        // UREĐIVANJE
+
         private async void EditDobavljac()
         {
-            if (SelectedSupplier == null)
-                return;
-
-            //var popup = new SupplierPopup (SelectedSupplier);
-            //var editovani = popup.Open ();
+            if (SelectedSupplier == null) return;
 
             var editovani = OpenSupplierPopupRequested?.Invoke(SelectedSupplier);
-            //Debug.WriteLine("Popup vratio editovanog dobavljaca: " + editovani.IdDobavljaca);
-            if (editovani != null)
+
+            if (editovani == null) return;
+
+            try
             {
                 using var db = new AppDbContext();
+
                 db.Dobavljaci.Update(editovani);
                 await db.SaveChangesAsync();
-                Debug.WriteLine("db.Dobavljaci.Update(editovani);: " + editovani.Dobavljac);
-                var item = Suppliers.First(x => x.IdDobavljaca == editovani.IdDobavljaca);
-                var index = Suppliers.IndexOf(item);
-                Suppliers[index] = editovani;
 
+                var item = Suppliers.FirstOrDefault(x =>
+                    x.IdDobavljaca == editovani.IdDobavljaca);
+
+                if (item != null)
+                    Suppliers[Suppliers.IndexOf(item)] = editovani;
+
+                SelectedSupplier = editovani;
+
+                SuppliersFilter.Refresh();
+                OnPropertyChanged(nameof(SearchSuggestions));
+            }
+            catch (Exception ex)
+            {
+                ShowError("Izmjena dobavljača nije uspjela.", ex);
             }
         }
 
-        // DELETE
+        // BRISANJE
+
         private async void DeleteDobavljac()
         {
-            if (SelectedSupplier == null)
-                return;
-            if (StockIn.Any())
-            {
-                MyMessageBox myMessage = new MyMessageBox();
-                myMessage.WindowStartupLocation = WindowStartupLocation.CenterScreen;
-                myMessage.MessageTitle.Text = "Brisanje nije dozvoljeno";
-                myMessage.MessageText.Text = "Dobavljač " + SelectedSupplier.Dobavljac + Environment.NewLine + " se ne može obrisati jer postoje ulazi povezani s njim.";
-                myMessage.ShowDialog();
+            var selected = SelectedSupplier;
 
-                return;
-            }
-            var myMessageBox = new YesNoPopup();
-            myMessageBox.MessageTitle.Text = "POTVRDA BRISANJA";
-            myMessageBox.MessageText.Text = "Da li ste sigurni da želite brisati dobavljača" + Environment.NewLine + SelectedSupplier.Dobavljac;
-            myMessageBox.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            if (selected == null) return;
 
-            bool? result = myMessageBox.ShowDialog();
-
-            if (myMessageBox.Kliknuo == "Da")
+            try
             {
                 using var db = new AppDbContext();
-                // Load the entity fresh from the database
-                var entity = await db.Dobavljaci.FirstOrDefaultAsync(x => x.IdDobavljaca == SelectedSupplier.IdDobavljaca);
-                if (entity != null)
+
+                string id = selected.IdDobavljaca.ToString();
+
+                bool imaUlaza =
+                    await db.Ulaz.AnyAsync(x => x.Dobavljac == id) ||
+                    await db.UlazRepromaterijal.AnyAsync(x => x.Dobavljac == id);
+
+                if (imaUlaza)
                 {
-                    db.Dobavljaci.Remove(entity);
-                    await db.SaveChangesAsync();
+                    ShowMessage("Brisanje nije dozvoljeno",
+                        $"Dobavljač {selected.Dobavljac} se ne može obrisati jer postoje ulazi povezani s njim.");
 
-                    var toRemove = Suppliers.FirstOrDefault(x => x.IdDobavljaca == SelectedSupplier.IdDobavljaca);
-                    if (toRemove != null)
-                    {
-                        Suppliers.Remove(toRemove);
-                        SelectedSupplier = Suppliers.FirstOrDefault();
-                    }
+                    return;
                 }
+
+                var popup = new YesNoPopup
+                {
+                    WindowStartupLocation = WindowStartupLocation.CenterScreen
+                };
+
+                popup.MessageTitle.Text = "POTVRDA BRISANJA";
+                popup.MessageText.Text =
+                    $"Da li ste sigurni da želite brisati dobavljača\n{selected.Dobavljac}?";
+
+                popup.ShowDialog();
+
+                if (popup.Kliknuo != "Da") return;
+
+                var entity = await db.Dobavljaci.FirstOrDefaultAsync(x =>
+                    x.IdDobavljaca == selected.IdDobavljaca);
+
+                if (entity == null) return;
+
+                db.Dobavljaci.Remove(entity);
+                await db.SaveChangesAsync();
+
+                var item = Suppliers.FirstOrDefault(x =>
+                    x.IdDobavljaca == selected.IdDobavljaca);
+
+                if (item != null)
+                    Suppliers.Remove(item);
+
+                SelectedSupplier = Suppliers.FirstOrDefault();
+
+                OnPropertyChanged(nameof(SearchSuggestions));
             }
-
-        }
-        private async void Start()
-        {
-
-            await LoadSuppliersAsync();
-            await LoadFirmaAsync();
-
+            catch (Exception ex)
+            {
+                ShowError("Brisanje dobavljača nije uspjelo.", ex);
+            }
         }
 
-        public async Task LoadStockInSupplier(TblDobavljaci selected)
+        // ULAZI DOBAVLJAČA
+
+        public async Task LoadStockInSupplier(TblDobavljaci? selected)
         {
             StockIn.Clear();
-            Debug.WriteLine("LoadStockInSupplier started");
+            SelectedStockIn = null;
 
-            if (selected == null)
+            if (selected == null) return;
+
+            try
             {
-                Debug.WriteLine("Selected supplier is null");
-                return;
-            }
+                using var db = new AppDbContext();
 
-            using var db = new AppDbContext();
+                string id = selected.IdDobavljaca.ToString();
 
-            // Ulazi pića
-            var pica = await db.Ulaz
-                .Where(x => x.Dobavljac == selected.Dobavljac)
-                .Select(p => new StockInList
+                var pica = await db.Ulaz.AsNoTracking()
+                    .Where(x => x.Dobavljac == id)
+                    .Select(p => new StockInList
+                    {
+                        BrojUlaza = p.BrojUlaza,
+                        Datum = p.Datum,
+                        Tip = "Piće",
+                        BrojFakture = p.BrojFakture ?? string.Empty,
+                        Radnik = p.Radnik ?? string.Empty,
+                        RadnikName = db.Radnici
+                            .Where(r => r.IdRadnika.ToString() == p.Radnik)
+                            .Select(r => r.Radnik)
+                            .FirstOrDefault() ?? string.Empty
+                    })
+                    .ToListAsync();
+
+                var namirnice = await db.UlazRepromaterijal.AsNoTracking()
+                    .Where(x => x.Dobavljac == id)
+                    .Select(n => new StockInList
+                    {
+                        BrojUlaza = n.BrojUlaza,
+                        Datum = n.Datum,
+                        Tip = "Namirnice",
+                        BrojFakture = n.BrojFakture ?? string.Empty,
+                        Radnik = n.Radnik ?? string.Empty,
+                        RadnikName = db.Radnici
+                            .Where(r => r.IdRadnika.ToString() == n.Radnik)
+                            .Select(r => r.Radnik)
+                            .FirstOrDefault() ?? string.Empty
+                    })
+                    .ToListAsync();
+
+                if (SelectedSupplier?.IdDobavljaca != selected.IdDobavljaca)
+                    return;
+
+                StockIn.Clear();
+
+                foreach (var ulaz in pica.Concat(namirnice)
+                    .OrderByDescending(x => x.Datum)
+                    .ThenByDescending(x => x.BrojUlaza))
                 {
-                    BrojUlaza = p.BrojUlaza,
-                    Datum = p.Datum,
-                    Tip = "Piće",
-                    BrojFakture = p.BrojFakture,
-                    RadnikName = db.Radnici
-                        .Where(rad => rad.IdRadnika.ToString() == p.Radnik)
-                        .Select(rad => rad.Radnik)
-                        .FirstOrDefault() ?? string.Empty
-                })
-                .ToListAsync();
-
-            foreach (var p in pica)
-            {
-                StockIn.Add(p);
-                Debug.WriteLine($"Piće: BrojUlaza={p.BrojUlaza}, RadnikName={p.RadnikName}");
+                    StockIn.Add(ulaz);
+                }
             }
-
-            // Ulazi namirnica
-            var namirnice = await db.UlazRepromaterijal
-                .Where(x => x.Dobavljac == selected.Dobavljac)
-                .Select(n => new StockInList
-                {
-                    BrojUlaza = n.BrojUlaza,
-                    Datum = n.Datum,
-                    Tip = "Namirnice",
-                    BrojFakture = n.BrojFakture,
-                    RadnikName = db.Radnici
-                        .Where(rad => rad.IdRadnika.ToString() == n.Radnik)
-                        .Select(rad => rad.Radnik)
-                        .FirstOrDefault() ?? string.Empty
-                })
-                .ToListAsync();
-
-            foreach (var n in namirnice)
+            catch (Exception ex)
             {
-                StockIn.Add(n);
-                Debug.WriteLine($"Namirnice: BrojUlaza={n.BrojUlaza}, RadnikName={n.RadnikName}");
+                ShowError("Učitavanje ulaza dobavljača nije uspjelo.", ex);
             }
-
-            Debug.WriteLine($"LoadStockInSupplier finished. Total items: {StockIn.Count}");
         }
-
-
 
         public async Task<decimal> IznosRacuna(int brojRacuna)
         {
@@ -353,87 +383,96 @@ namespace Caupo.ViewModels
 
             return await db.RacunStavka
                 .Where(x => x.BrojRacuna == brojRacuna)
-                .SumAsync(x => x.Kolicina * x.Cijena) ?? 0;
+                .SumAsync(x => x.Kolicina * x.Cijena) ?? 0m;
         }
-
-
-
-
-
-        public event EventHandler<string?>? ErrorOccurred;
-        protected virtual void OnErrorOccurred(string? message)
-        {
-            ErrorOccurred?.Invoke(this, message);
-        }
-
 
         public async Task LoadFirmaAsync()
         {
             try
             {
                 using var db = new AppDbContext();
-                Firma = await db.Firma.FirstOrDefaultAsync();
-                Debug.WriteLine("Firma učitana: " + (Firma?.NazivFirme ?? "null"));
+
+                Firma = await db.Firma.AsNoTracking().FirstOrDefaultAsync();
             }
             catch (Exception ex)
             {
                 Debug.WriteLine(ex);
             }
         }
+
         public async Task LoadSuppliersAsync()
         {
             try
             {
+                using var db = new AppDbContext();
 
-                using (var db = new AppDbContext())
-                {
-                    var buyers = await db.Dobavljaci.ToListAsync();
-                    Suppliers.Clear();
-                    //SuppliersFilter?.Clear();
-                    foreach (var buyer in buyers)
-                    {
+                var rows = await db.Dobavljaci.AsNoTracking().ToListAsync();
 
-                        Suppliers.Add(buyer);
-                        //SuppliersFilter?.Add(buyer);
+                Suppliers.Clear();
 
-                    }
-                    SelectedSupplier = Suppliers?.FirstOrDefault();
-                    await LoadStockInSupplier(SelectedSupplier);
-                }
+                foreach (var row in rows)
+                    Suppliers.Add(row);
+
+                SelectedSupplier = Suppliers.FirstOrDefault();
+
+                OnPropertyChanged(nameof(SearchSuggestions));
             }
             catch (Exception ex)
             {
-                Debug.WriteLine(ex.ToString());
+                ShowError("Učitavanje dobavljača nije uspjelo.", ex);
             }
         }
+
         public void FilterItems(string? searchtext)
         {
-            Debug.WriteLine("Okida search");
-
-            var lowerSearch = (searchtext ?? string.Empty).ToLower();
+            string q = (searchtext ?? string.Empty).Trim();
 
             SuppliersFilter.Filter = obj =>
             {
-                if (obj is TblDobavljaci d)
-                {
-                    return (d.JIB?.ToLower().Contains(lowerSearch) ?? false) ||
-                           (d.Dobavljac?.ToLower().Contains(lowerSearch) ?? false) ||
-                           (d.PDV?.ToLower().Contains(lowerSearch) ?? false) ||
-                           (d.Mjesto?.ToLower().Contains(lowerSearch) ?? false);
-                }
-                return false;
+                if (obj is not TblDobavljaci d) return false;
+
+                return
+                    string.IsNullOrEmpty(q) ||
+                    (d.JIB?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                    (d.Dobavljac?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                    (d.PDV?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                    (d.Mjesto?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false);
             };
 
             SuppliersFilter.Refresh();
+
             OnPropertyChanged(nameof(SearchSuggestions));
         }
 
-
-
-        public event PropertyChangedEventHandler? PropertyChanged;
-        protected virtual void OnPropertyChanged([CallerMemberName] string? propertyName = null)
+        private void ShowMessage(string title, string message)
         {
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+            var popup = new MyMessageBox
+            {
+                WindowStartupLocation = WindowStartupLocation.CenterScreen
+            };
+
+            popup.MessageTitle.Text = title;
+            popup.MessageText.Text = message;
+            popup.ShowDialog();
+        }
+
+        private void ShowError(string message, Exception ex)
+        {
+            Debug.WriteLine(ex);
+
+            ShowMessage("GREŠKA", message + Environment.NewLine + ex.Message);
+        }
+
+        protected virtual void OnErrorOccurred(string? message)
+        {
+            ErrorOccurred?.Invoke(this, message);
+        }
+
+        protected virtual void OnPropertyChanged(
+            [CallerMemberName] string? propertyName = null)
+        {
+            PropertyChanged?.Invoke(this,
+                new PropertyChangedEventArgs(propertyName));
         }
     }
 }

@@ -194,6 +194,12 @@ namespace Caupo.Views
         {
             if (_trialActivationRunning) return;
 
+            if (DataContext is SettingsViewModel vm && vm.InitialSetupCompleted != null)
+            {
+                ShowSettingsMessage("Caupo", "Prije nastavka rada popunite i spremite obavezne postavke.");
+                return;
+            }
+
             var page = new HomePage { DataContext = new HomeViewModel() };
             PageNavigator.NavigateWithFade(page);
         }

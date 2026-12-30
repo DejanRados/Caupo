@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "updated": "2026-09-08",
+  "version": 2,
+  "updated": "2026-12-30",
   "countries": {
     "Hrvatska": {
       "rates": [
@@ -87,12 +87,12 @@
           "oznaka": "Е"
         },
         {
-          "opis": "Oslobođeno PDV-a",
+          "opis": "Van sistema PDV-a",
           "postotak": 0,
           "oznaka": "А"
         },
         {
-          "opis": "Van sistema PDV-a",
+          "opis": "Oslobođeno PDV-a",
           "postotak": 0,
           "oznaka": "Г"
         }

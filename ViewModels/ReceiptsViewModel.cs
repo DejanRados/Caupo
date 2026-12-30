@@ -118,6 +118,9 @@ namespace Caupo.ViewModels
                 if (SelectedReceipt == null || !IsFiscalized || IsRefunded)
                     return false;
 
+                if (IsCroatia && string.Equals(SelectedReceipt.TipRacuna, "Storno", StringComparison.OrdinalIgnoreCase))
+                    return false;
+
                 return true;
             }
         }

@@ -2,56 +2,196 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:sys="clr-namespace:System;assembly=mscorlib"
         WindowStartupLocation="CenterScreen"
-         WindowStyle="None"
-         WindowState="Maximized"
-         AllowsTransparency="True"
-         Background="Transparent"
-        xmlns:loc="clr-namespace:Caupo"
-         xmlns:local="clr-namespace:Caupo.ViewModels"
-        Title="SupplierPopup"  >
-   
-    <Window.DataContext>
-        <local:SupplierPopupViewModel/>
-    </Window.DataContext>
-    <Border      HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="#22000000">
-        <Border CornerRadius="20" Height="500" Width="500" BorderThickness="0.5" BorderBrush="{DynamicResource GlobalFontColor}" Background="{DynamicResource GlobalBackgroundColor}" >
+        WindowStyle="None"
+        WindowState="Maximized"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Title="SupplierPopup">
+
+    <Border HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="#22000000">
+
+        <Border CornerRadius="20" Width="500"
+                BorderThickness="0.5" BorderBrush="{DynamicResource GlobalFontColor}"
+                Background="{DynamicResource GlobalBackgroundColor}">
+
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Height" Value="550"/>
+
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsSrbija}" Value="True">
+                            <Setter Property="Height" Value="480"/>
+                        </DataTrigger>
+
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding IsBiH}" Value="True"/>
+                                <Condition Binding="{Binding Dobavljac.PDVObveznik}" Value="False"/>
+                            </MultiDataTrigger.Conditions>
+                            <Setter Property="Height" Value="480"/>
+                        </MultiDataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+
             <Grid Margin="20">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="40"/>
                     <RowDefinition Height="*"/>
                     <RowDefinition Height="65"/>
                 </Grid.RowDefinitions>
-                <Label Content="Dobavljač" FontSize="15" Grid.Row="0" HorizontalContentAlignment="Center"/>
+
+                <Label Content="Dobavljač" FontSize="15" Grid.Row="0"
+                       HorizontalContentAlignment="Center"/>
+
                 <StackPanel Grid.Row="1">
-                    <Label Content="Naziv" Foreground="{DynamicResource GlobalFontColor}"  />
-                    <TextBox x:Name="txtNaziv"  Text="{Binding Dobavljac.Dobavljac}" Margin="0 2 0 15" BorderBrush="{DynamicResource GlobalFontColor}" GotFocus="TextBox_GotFocus" Foreground="{DynamicResource GlobalFontColor}" CaretBrush="{DynamicResource GlobalFontColor}"   Style="{DynamicResource TextBoxCustom}" />
-                    <Label Content="Adresa" Foreground="{DynamicResource GlobalFontColor}" />
-                    <TextBox Text="{Binding Dobavljac.Adresa}" Margin="0 2 0 15" BorderBrush="{DynamicResource GlobalFontColor}"  GotFocus="TextBox_GotFocus"  Foreground="{DynamicResource GlobalFontColor}"  CaretBrush="{DynamicResource GlobalFontColor}"  Style="{DynamicResource TextBoxCustom}" />
-                    <Label Content="Mjesto" Foreground="{DynamicResource GlobalFontColor}" />
-                    <TextBox Text="{Binding Dobavljac.Mjesto}" Margin="0 2 0 15" BorderBrush="{DynamicResource GlobalFontColor}"  GotFocus="TextBox_GotFocus"  Foreground="{DynamicResource GlobalFontColor}"  CaretBrush="{DynamicResource GlobalFontColor}"  Style="{DynamicResource TextBoxCustom}" />
-                    <Label Content="JIB" Foreground="{DynamicResource GlobalFontColor}" />
-                    <TextBox Text="{Binding Dobavljac.JIB}" Margin="0 2 0 15" BorderBrush="{DynamicResource GlobalFontColor}"  GotFocus="TextBox_GotFocus"  Foreground="{DynamicResource GlobalFontColor}"  CaretBrush="{DynamicResource GlobalFontColor}"  Style="{DynamicResource TextBoxCustom}" />
-                    <Label Content="PDV" Foreground="{DynamicResource GlobalFontColor}" />
-                    <TextBox Text="{Binding Dobavljac.PDV}" Margin="0 2 0 15" BorderBrush="{DynamicResource GlobalFontColor}"  GotFocus="TextBox_GotFocus"  Foreground="{DynamicResource GlobalFontColor}"  CaretBrush="{DynamicResource GlobalFontColor}"  Style="{DynamicResource TextBoxCustom}" />
+
+                    <!-- NAZIV -->
+                    <Label Content="Naziv" Foreground="{DynamicResource GlobalFontColor}"/>
+
+                    <TextBox x:Name="txtNaziv"
+                             Text="{Binding Dobavljac.Dobavljac, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             Margin="0,2,0,15"
+                             GotFocus="TextBox_GotFocus"
+                             Style="{DynamicResource TextBoxCustom}"/>
+
+                    <!-- ADRESA -->
+                    <Label Content="Adresa" Foreground="{DynamicResource GlobalFontColor}"/>
+
+                    <TextBox Text="{Binding Dobavljac.Adresa, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             Margin="0,2,0,15"
+                             GotFocus="TextBox_GotFocus"
+                             Style="{DynamicResource TextBoxCustom}"/>
+
+                    <!-- MJESTO -->
+                    <Label Content="Mjesto" Foreground="{DynamicResource GlobalFontColor}"/>
+
+                    <TextBox Text="{Binding Dobavljac.Mjesto, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             Margin="0,2,0,15"
+                             GotFocus="TextBox_GotFocus"
+                             Style="{DynamicResource TextBoxCustom}"/>
+
+                    <!-- JIB / PIB / OIB -->
+                    <Label Content="{Binding TaxIdLabel}"
+                           Foreground="{DynamicResource GlobalFontColor}"/>
+
+                    <TextBox Text="{Binding Dobavljac.JIB, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             Margin="0,2,0,15"
+                             GotFocus="TextBox_GotFocus"
+                             Style="{DynamicResource TextBoxCustom}"/>
+
+                    <!-- PDV STATUS DOBAVLJAČA -->
+                    <Grid Margin="0,5,0,15">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="150"/>
+                        </Grid.ColumnDefinitions>
+
+                        <Label Content="PDV obveznik"
+                               Foreground="{DynamicResource GlobalFontColor}"
+                               VerticalAlignment="Center"/>
+
+                        <ComboBox Grid.Column="1"
+                                  SelectedValue="{Binding Dobavljac.PDVObveznik, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                  SelectedValuePath="Tag"
+                                  Height="36" FontSize="16"
+                                  Foreground="{DynamicResource GlobalFontColor}"
+                                  VerticalContentAlignment="Center">
+
+                            <ComboBoxItem Content="NE">
+                                <ComboBoxItem.Tag>
+                                    <sys:Boolean>False</sys:Boolean>
+                                </ComboBoxItem.Tag>
+                            </ComboBoxItem>
+
+                            <ComboBoxItem Content="DA">
+                                <ComboBoxItem.Tag>
+                                    <sys:Boolean>True</sys:Boolean>
+                                </ComboBoxItem.Tag>
+                            </ComboBoxItem>
+
+                        </ComboBox>
+                    </Grid>
+
+                    <!-- PDV BROJ -->
+                    <StackPanel>
+
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Setter Property="Visibility" Value="Visible"/>
+
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ShowPdvNumber}" Value="False">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding IsBiH}" Value="True"/>
+                                            <Condition Binding="{Binding Dobavljac.PDVObveznik}" Value="False"/>
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </MultiDataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
+
+                        <Label Content="{Binding PdvLabel}"
+                               Foreground="{DynamicResource GlobalFontColor}"/>
+
+                        <TextBox Text="{Binding Dobavljac.PDV, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 Margin="0,2,0,15"
+                                 GotFocus="TextBox_GotFocus"
+                                 Style="{DynamicResource TextBoxCustom}"/>
+
+                    </StackPanel>
 
                 </StackPanel>
 
+                <!-- DUGMAD -->
+                <StackPanel Orientation="Horizontal" Grid.Row="2"
+                            HorizontalAlignment="Center">
 
-                <StackPanel Orientation="Horizontal" Grid.Row="2" HorizontalAlignment="Center">
-                    <Button Style="{StaticResource CancelButtonStyle}"  x:Name="CancelButton"  Click="Cancel_Click"  Width="150"  Margin="5"  Height="50"   Foreground="{DynamicResource GlobalFontColor}"      Grid.Column="0">
+                    <Button x:Name="CancelButton"
+                            Style="{StaticResource CancelButtonStyle}"
+                            Click="Cancel_Click"
+                            Width="150" Height="50" Margin="5" Padding="0"
+                            Foreground="{DynamicResource GlobalFontColor}">
+
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="5">
-                            <TextBlock FontFamily="pack://application:,,,/Assets/Fonts/#codicon" Margin="5" FontSize="20" Width="20" FontWeight="ExtraLight" Text="&#60039;" Foreground="{DynamicResource GlobalFontColor}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            <TextBlock Text="Odustani"  VerticalAlignment="Center"  Foreground="{DynamicResource GlobalFontColor}" />
+
+                            <TextBlock FontFamily="pack://application:,,,/Assets/Fonts/#codicon"
+                                       Margin="5" FontSize="20" Width="20"
+                                       FontWeight="ExtraLight" Text="&#60039;"
+                                       Foreground="{DynamicResource GlobalFontColor}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+
+                            <TextBlock Text="Odustani"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource GlobalFontColor}"/>
+
                         </StackPanel>
                     </Button>
 
-                    <Button  Style="{StaticResource PrimaryButtonStyle}"    x:Name="OKButton"  Click="Ok_Click" Width="150" Margin="5"   Height="50"        Grid.Column="1" HorizontalAlignment="Left">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock FontFamily="pack://application:,,,/Assets/Fonts/#codicon" Margin="5" FontSize="20" Width="20" FontWeight="ExtraLight" Text="&#xEB4B;" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            <TextBlock Text="Spremi"  VerticalAlignment="Center"   />
+                    <Button x:Name="OKButton"
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            Click="Ok_Click"
+                            Width="150" Height="50" Margin="5" Padding="0">
+
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="5">
+
+                            <TextBlock FontFamily="pack://application:,,,/Assets/Fonts/#codicon"
+                                       Margin="5" FontSize="20" Width="20"
+                                       FontWeight="ExtraLight" Text="&#xEB4B;"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+
+                            <TextBlock Text="Spremi" VerticalAlignment="Center"/>
+
                         </StackPanel>
                     </Button>
+
                 </StackPanel>
             </Grid>
         </Border>

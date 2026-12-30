@@ -21,11 +21,12 @@ namespace Caupo.ViewModels
 {
     public partial class BuyersViewModel : INotifyPropertyChanged
     {
-        public ObservableCollection<DatabaseTables.TblKupci> Buyers { get; set; } = new ObservableCollection<DatabaseTables.TblKupci>();
-        public ObservableCollection<DatabaseTables.TblRacuni> Receipts { get; set; } = new ObservableCollection<DatabaseTables.TblRacuni>();
-        public ObservableCollection<DatabaseTables.TblRacunStavka> ReceiptItems { get; set; } = new ObservableCollection<DatabaseTables.TblRacunStavka>();
+        public ObservableCollection<DatabaseTables.TblKupci> Buyers { get; set; } = new();
+        public ObservableCollection<DatabaseTables.TblRacuni> Receipts { get; set; } = new();
+        public ObservableCollection<DatabaseTables.TblRacunStavka> ReceiptItems { get; set; } = new();
 
         private DatabaseTables.TblRacuni? _selectedReceipt;
+
         public DatabaseTables.TblRacuni? SelectedReceipt
         {
             get => _selectedReceipt;
@@ -36,15 +37,16 @@ namespace Caupo.ViewModels
                     _selectedReceipt = value;
                     OnPropertyChanged(nameof(SelectedReceipt));
 
-                    if (value == null)
-                        ReceiptItems.Clear();
-                    else
+                    ReceiptItems.Clear();
+
+                    if (value != null)
                         _ = LoadReceiptItemsAsync(value);
                 }
             }
         }
 
         private DatabaseTables.TblKupci? _selectedBuyer;
+
         public DatabaseTables.TblKupci? SelectedBuyer
         {
             get => _selectedBuyer;
@@ -55,12 +57,10 @@ namespace Caupo.ViewModels
                     _selectedBuyer = value;
                     OnPropertyChanged(nameof(SelectedBuyer));
 
-                    if (value == null)
-                    {
-                        Receipts.Clear();
-                        SelectedReceipt = null;
-                    }
-                    else
+                    Receipts.Clear();
+                    SelectedReceipt = null;
+
+                    if (value != null)
                         _ = LoadReceiptsAsync(value);
 
                     EditBuyerCommand.NotifyCanExecuteChanged();
@@ -70,6 +70,7 @@ namespace Caupo.ViewModels
         }
 
         private DatabaseTables.TblFirma? _firma;
+
         public DatabaseTables.TblFirma? Firma
         {
             get => _firma;
@@ -81,6 +82,7 @@ namespace Caupo.ViewModels
         }
 
         private ObservableCollection<TblKupci>? buyersFilter;
+
         public ObservableCollection<TblKupci>? BuyersFilter
         {
             get => buyersFilter;
@@ -103,6 +105,7 @@ namespace Caupo.ViewModels
             });
 
         public string? _searchText;
+
         public string? SearchText
         {
             get => _searchText;
@@ -112,7 +115,7 @@ namespace Caupo.ViewModels
                 {
                     _searchText = value;
                     OnPropertyChanged(nameof(SearchText));
-                    Debug.WriteLine($"SearchText changed to: ");
+                    Debug.WriteLine("SearchText changed to: " + value);
                     FilterItems(_searchText);
                 }
             }
@@ -147,7 +150,10 @@ namespace Caupo.ViewModels
 
             if (index < 0)
             {
-                SelectedBuyer = direction > 0 ? BuyersFilter[0] : BuyersFilter[BuyersFilter.Count - 1];
+                SelectedBuyer = direction > 0
+                    ? BuyersFilter[0]
+                    : BuyersFilter[BuyersFilter.Count - 1];
+
                 return;
             }
 
@@ -233,7 +239,8 @@ namespace Caupo.ViewModels
             {
                 using var db = new AppDbContext();
 
-                var kupacDb = await db.Kupci.FirstOrDefaultAsync(k => k.IdKupca == SelectedBuyer.IdKupca);
+                var kupacDb = await db.Kupci.FirstOrDefaultAsync(
+                    k => k.IdKupca == SelectedBuyer.IdKupca);
 
                 if (kupacDb != null)
                 {
@@ -267,12 +274,12 @@ namespace Caupo.ViewModels
                     .ToListAsync();
 
                 Buyers.Clear();
-                BuyersFilter.Clear();
+                BuyersFilter?.Clear();
 
                 foreach (var b in buyers)
                 {
                     Buyers.Add(b);
-                    BuyersFilter.Add(b);
+                    BuyersFilter?.Add(b);
                 }
 
                 FilterItems(SearchText);
@@ -312,7 +319,8 @@ namespace Caupo.ViewModels
             {
                 using var db = new AppDbContext();
 
-                var query = db.Racuni.AsNoTracking().Where(r => r.Kupac == kupac.Kupac);
+                var query = db.Racuni.AsNoTracking()
+                    .Where(r => r.Kupac == kupac.Kupac);
 
                 var receipts = await query.OrderBy(r => r.BrojRacuna)
                     .Select(r => new TblRacuni
@@ -322,30 +330,38 @@ namespace Caupo.ViewModels
                         BrojFiskalnogRacuna = r.BrojFiskalnogRacuna,
                         Datum = r.Datum,
                         NacinPlacanja = r.NacinPlacanja,
+                        PorezNaPotrosnjuStopa = r.PorezNaPotrosnjuStopa,
+
                         RadnikName = db.Radnici
                             .Where(rad => rad.IdRadnika.ToString() == r.Radnik)
                             .Select(rad => rad.Radnik)
                             .FirstOrDefault() ?? string.Empty
+
                     }).ToListAsync();
 
                 await db.Database.OpenConnectionAsync();
 
                 var connection = (SqliteConnection)db.Database.GetDbConnection();
 
-                connection.CreateFunction<decimal?, decimal?, long>("caupo_line_cents",
-                    (quantity, price) => checked((long)(RacunStavka.CalculateTotalAmount(quantity ?? 0m, price ?? 0m) * 100m)),
+                connection.CreateFunction<decimal?, decimal?, long>(
+                    "caupo_line_cents",
+                    (quantity, price) => checked((long)(
+                        RacunStavka.CalculateTotalAmount(
+                            quantity ?? 0m, price ?? 0m) * 100m)),
                     isDeterministic: true);
 
                 using var command = connection.CreateCommand();
 
                 command.CommandText = @"
-                    SELECT r.BrojRacuna, COALESCE(SUM(caupo_line_cents(s.Kolicina, s.Cijena)), 0)
+                    SELECT r.BrojRacuna,
+                           COALESCE(SUM(caupo_line_cents(s.Kolicina, s.Cijena)), 0)
                     FROM tblRacuni r
                     INNER JOIN tblRacunStavke s ON s.BrojRacuna = r.BrojRacuna
                     WHERE r.Kupac IS $kupac
                     GROUP BY r.BrojRacuna;";
 
-                command.Parameters.AddWithValue("$kupac", (object?)kupac.Kupac ?? DBNull.Value);
+                command.Parameters.AddWithValue(
+                    "$kupac", (object?)kupac.Kupac ?? DBNull.Value);
 
                 var totals = new Dictionary<int, decimal>();
 
@@ -357,6 +373,9 @@ namespace Caupo.ViewModels
 
                 foreach (var receipt in receipts)
                     receipt.Iznos = totals.GetValueOrDefault(receipt.BrojRacuna);
+
+                if (!ReferenceEquals(SelectedBuyer, kupac))
+                    return;
 
                 Receipts.Clear();
 
@@ -385,14 +404,43 @@ namespace Caupo.ViewModels
                     .OrderBy(s => s.IdStavke)
                     .ToListAsync();
 
+                var poreskeStope = await db.PoreskeStope.AsNoTracking()
+                    .ToDictionaryAsync(x => x.IdStope, x => x.Postotak);
+
+                foreach (var item in items)
+                {
+                    item.PoreskaStopaPostotak =
+                        item.PoreskaStopa.HasValue &&
+                        poreskeStope.TryGetValue(item.PoreskaStopa.Value, out var postotak)
+                            ? postotak
+                            : null;
+                }
+
+                if (!ReferenceEquals(SelectedReceipt, racun))
+                    return;
+
                 ReceiptItems.Clear();
 
-                foreach (var i in items)
-                    ReceiptItems.Add(i);
+                foreach (var item in items)
+                    ReceiptItems.Add(item);
             }
             catch (Exception ex)
             {
-                Debug.WriteLine(ex);
+                Debug.WriteLine("[KUPCI] LoadReceiptItemsAsync: " + ex);
+
+                if (!ReferenceEquals(SelectedReceipt, racun))
+                    return;
+
+                ReceiptItems.Clear();
+
+                var popup = new MyMessageBox
+                {
+                    WindowStartupLocation = WindowStartupLocation.CenterScreen
+                };
+
+                popup.MessageTitle.Text = "GREŠKA";
+                popup.MessageText.Text = "Greška pri učitavanju stavki računa.\n\n" + ex.Message;
+                popup.ShowDialog();
             }
         }
 
@@ -405,7 +453,8 @@ namespace Caupo.ViewModels
                 .Select(x => new { x.Kolicina, x.Cijena })
                 .ToListAsync();
 
-            return items.Sum(x => RacunStavka.CalculateTotalAmount(x.Kolicina ?? 0m, x.Cijena ?? 0m));
+            return items.Sum(x => RacunStavka.CalculateTotalAmount(
+                x.Kolicina ?? 0m, x.Cijena ?? 0m));
         }
 
         // ============================================================
@@ -472,7 +521,8 @@ namespace Caupo.ViewModels
 
             myMessageBox.WindowStartupLocation = WindowStartupLocation.CenterScreen;
             myMessageBox.MessageTitle.Text = "POTVRDA BRISANJA";
-            myMessageBox.MessageText.Text = "Da li ste sigurni da želite obrisati kupca :" + Environment.NewLine + SelectedBuyer.Kupac + " ?";
+            myMessageBox.MessageText.Text = "Da li ste sigurni da želite obrisati kupca :" +
+                Environment.NewLine + SelectedBuyer.Kupac + " ?";
 
             myMessageBox.ShowDialog();
 
@@ -484,9 +534,11 @@ namespace Caupo.ViewModels
                 {
                     using var db = new AppDbContext();
 
-                    Debug.WriteLine("DeleteSelectedBuyerAsync: Tražim kupca u bazi sa Id = " + SelectedBuyer.IdKupca);
+                    Debug.WriteLine("DeleteSelectedBuyerAsync: Tražim kupca u bazi sa Id = " +
+                        SelectedBuyer.IdKupca);
 
-                    var kupacDb = await db.Kupci.FirstOrDefaultAsync(k => k.IdKupca == SelectedBuyer.IdKupca);
+                    var kupacDb = await db.Kupci.FirstOrDefaultAsync(
+                        k => k.IdKupca == SelectedBuyer.IdKupca);
 
                     if (kupacDb == null)
                     {
@@ -495,19 +547,19 @@ namespace Caupo.ViewModels
                     }
 
                     db.Kupci.Remove(kupacDb);
-
                     var changes = await db.SaveChangesAsync();
 
                     Debug.WriteLine("DeleteSelectedBuyerAsync: Broj izbrisanih zapisa iz baze: " + changes);
 
                     Buyers.Remove(SelectedBuyer);
-                    BuyersFilter.Remove(SelectedBuyer);
+                    BuyersFilter?.Remove(SelectedBuyer);
 
                     Debug.WriteLine("DeleteSelectedBuyerAsync: Kupac uklonjen iz ObservableCollection.");
 
                     SelectedBuyer = Buyers.FirstOrDefault();
 
-                    Debug.WriteLine("DeleteSelectedBuyerAsync: Novi SelectedBuyer = " + (SelectedBuyer?.Kupac ?? "null"));
+                    Debug.WriteLine("DeleteSelectedBuyerAsync: Novi SelectedBuyer = " +
+                        (SelectedBuyer?.Kupac ?? "null"));
                 }
                 catch (Exception ex)
                 {
@@ -557,10 +609,79 @@ namespace Caupo.ViewModels
             TblKupci kupac, string brojFakture, string brojFiskalnogRacuna,
             DateTime datumIzdavanja, string nacinPlacanja, ImageSource logo = null)
         {
+            var racun = SelectedReceipt;
+
+            if (racun == null || stavkeFakture.Count == 0 ||
+                stavkeFakture.Any(x => x.BrojRacuna != racun.BrojRacuna))
+            {
+                var popup = new MyMessageBox
+                {
+                    WindowStartupLocation = WindowStartupLocation.CenterScreen
+                };
+
+                popup.MessageTitle.Text = "FAKTURA";
+                popup.MessageText.Text = "Stavke odabranog računa nisu učitane.";
+                popup.ShowDialog();
+                return;
+            }
+
+            var neispravnaStavka = stavkeFakture.FirstOrDefault(x =>
+                !x.PoreskaStopaPostotak.HasValue || x.PoreskaStopaPostotak.Value < 0m);
+
+            if (neispravnaStavka != null)
+            {
+                var popup = new MyMessageBox
+                {
+                    WindowStartupLocation = WindowStartupLocation.CenterScreen
+                };
+
+                popup.MessageTitle.Text = "GREŠKA";
+                popup.MessageText.Text =
+                    $"Nije pronađena ispravna poreska stopa za artikl " +
+                    $"'{neispravnaStavka.ArtiklNormativ}'.\n\n" +
+                    "Provjerite poreske stope u podešavanjima.";
+
+                popup.ShowDialog();
+                return;
+            }
+
+            if (stavkeFakture.Any(x => x.PorezNaPotrosnju) &&
+                (!racun.PorezNaPotrosnjuStopa.HasValue || racun.PorezNaPotrosnjuStopa.Value < 0m))
+            {
+                var popup = new MyMessageBox
+                {
+                    WindowStartupLocation = WindowStartupLocation.CenterScreen
+                };
+
+                popup.MessageTitle.Text = "GREŠKA";
+                popup.MessageText.Text = "Na računu nedostaje ispravna stopa poreza na potrošnju.";
+                popup.ShowDialog();
+                return;
+            }
+
             decimal ukupnoZaPlacanje = stavkeFakture.Sum(x => x.Iznos ?? 0m);
 
-            decimal pdvIznos = stavkeFakture.GroupBy(x => x.PoreskaStopaPostotak ?? 0m)
-                .Sum(g => Math.Round(g.Sum(x => x.Iznos ?? 0m) * g.Key / (100m + g.Key), 2, MidpointRounding.AwayFromZero));
+            decimal pdvIznos = stavkeFakture
+                .GroupBy(x => x.PoreskaStopaPostotak!.Value)
+                .Sum(grupa =>
+                {
+                    decimal pdvStopa = grupa.Key;
+
+                    decimal pdvGrupe = grupa.Sum(stavka =>
+                    {
+                        decimal bruto = stavka.Iznos ?? 0m;
+
+                        decimal pnpStopa = stavka.PorezNaPotrosnju
+                            ? racun.PorezNaPotrosnjuStopa!.Value
+                            : 0m;
+
+                        decimal osnovica = bruto * 100m / (100m + pdvStopa + pnpStopa);
+
+                        return osnovica * pdvStopa / 100m;
+                    });
+
+                    return Math.Round(pdvGrupe, 2, MidpointRounding.AwayFromZero);
+                });
 
             decimal ukupanIznos = ukupnoZaPlacanje - pdvIznos;
 
@@ -788,7 +909,7 @@ namespace Caupo.ViewModels
                 row.Cells.Add(CreateCell(stavka.JedinicaMjereName, TextAlignment.Center));
                 row.Cells.Add(CreateCell(stavka.Kolicina?.ToString("F2"), TextAlignment.Right));
                 row.Cells.Add(CreateCell(stavka.Cijena?.ToString("F2"), TextAlignment.Right));
-                row.Cells.Add(CreateCell(stavka.PoreskaStopaPostotak?.ToString("F2"), TextAlignment.Right));
+                row.Cells.Add(CreateCell(stavka.PoreskaStopaPostotak!.Value.ToString("F2"), TextAlignment.Right));
                 row.Cells.Add(CreateCell(stavka.Iznos?.ToString("F2"), TextAlignment.Right));
 
                 rednibroj++;
@@ -845,9 +966,9 @@ namespace Caupo.ViewModels
                 FontStyle = FontStyles.Italic
             };
 
-            napomena.Inlines.Add("Napomena: " + "Faktura je generisana elektronski i vrijedi bez pečata i potpisa.");
-            doc.Blocks.Add(napomena);
+            napomena.Inlines.Add("Napomena: Faktura je generisana elektronski i vrijedi bez pečata i potpisa.");
 
+            doc.Blocks.Add(napomena);
             doc.Blocks.Add(new Paragraph(new Run(" ")) { FontSize = 20 });
 
             Table potpisTable = new Table();
@@ -897,7 +1018,9 @@ namespace Caupo.ViewModels
                 if (printDlg.ShowDialog() == true)
                 {
                     IDocumentPaginatorSource idpSource = doc;
-                    printDlg.PrintDocument(idpSource.DocumentPaginator, "Faktura br. " + brojFakture);
+
+                    printDlg.PrintDocument(
+                        idpSource.DocumentPaginator, "Faktura br. " + brojFakture);
                 }
             }
             catch (Exception ex)
