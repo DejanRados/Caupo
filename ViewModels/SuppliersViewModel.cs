@@ -1,4 +1,5 @@
 ﻿using Caupo.Data;
+using Caupo.Properties;
 using Caupo.Views;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.EntityFrameworkCore;
@@ -24,10 +25,13 @@ namespace Caupo.ViewModels
             public string BrojFakture { get; set; } = string.Empty;
             public string Radnik { get; set; } = string.Empty;
             public string RadnikName { get; set; } = string.Empty;
+            public decimal Vrijednost { get; set; }
         }
 
         public ObservableCollection<TblDobavljaci> Suppliers { get; set; } = new();
         public ObservableCollection<StockInList> StockIn { get; set; } = new();
+
+        public decimal IznosRacuna => StockIn.Sum(x => x.Vrijednost);
 
         private StockInList? _selectedStockIn;
 
@@ -53,8 +57,8 @@ namespace Caupo.ViewModels
                 if (_selectedSupplier == value) return;
 
                 _selectedSupplier = value;
-
                 OnPropertyChanged();
+
                 (EditCommand as RelayCommand)?.NotifyCanExecuteChanged();
                 (DeleteCommand as RelayCommand)?.NotifyCanExecuteChanged();
 
@@ -108,8 +112,6 @@ namespace Caupo.ViewModels
             get => _isSuggestionsOpen;
             set
             {
-                if (_isSuggestionsOpen == value) return;
-
                 _isSuggestionsOpen = value;
                 OnPropertyChanged();
             }
@@ -126,18 +128,16 @@ namespace Caupo.ViewModels
 
         public ICollectionView SuppliersFilter { get; private set; }
 
-        private List<TblDobavljaci> FilteredSuppliers =>
-            SuppliersFilter.Cast<TblDobavljaci>().ToList();
+        private List<TblDobavljaci> FilteredSuppliers => SuppliersFilter.Cast<TblDobavljaci>().ToList();
 
         public IEnumerable<SearchSuggestion> SearchSuggestions =>
-            SuppliersFilter.Cast<TblDobavljaci>().Select(supplier =>
-                new SearchSuggestion
-                {
-                    Title = supplier.Dobavljac ?? string.Empty,
-                    Subtitle = supplier.Mjesto ?? string.Empty,
-                    Detail = supplier.JIB ?? string.Empty,
-                    Item = supplier
-                });
+            SuppliersFilter.Cast<TblDobavljaci>().Select(supplier => new SearchSuggestion
+            {
+                Title = supplier.Dobavljac ?? string.Empty,
+                Subtitle = supplier.Mjesto ?? string.Empty,
+                Detail = supplier.JIB ?? string.Empty,
+                Item = supplier
+            });
 
         public event Func<TblDobavljaci?, TblDobavljaci?>? OpenSupplierPopupRequested;
         public event EventHandler<string?>? ErrorOccurred;
@@ -150,8 +150,7 @@ namespace Caupo.ViewModels
             FirstSupplierCommand = new RelayCommand(() => NavigateSupplier(0));
             PreviousSupplierCommand = new RelayCommand(() => NavigateSupplierRelative(-1));
             NextSupplierCommand = new RelayCommand(() => NavigateSupplierRelative(1));
-            LastSupplierCommand = new RelayCommand(() =>
-                NavigateSupplier(FilteredSuppliers.Count - 1));
+            LastSupplierCommand = new RelayCommand(() => NavigateSupplier(FilteredSuppliers.Count - 1));
 
             AddCommand = new RelayCommand(AddDobavljac);
             EditCommand = new RelayCommand(EditDobavljac, () => SelectedSupplier != null);
@@ -162,8 +161,8 @@ namespace Caupo.ViewModels
 
         private async void Start()
         {
+            LoadFirma();
             await LoadSuppliersAsync();
-            await LoadFirmaAsync();
         }
 
         private void NavigateSupplier(int index)
@@ -319,6 +318,8 @@ namespace Caupo.ViewModels
             StockIn.Clear();
             SelectedStockIn = null;
 
+            OnPropertyChanged(nameof(IznosRacuna));
+
             if (selected == null) return;
 
             try
@@ -336,6 +337,7 @@ namespace Caupo.ViewModels
                         Tip = "Piće",
                         BrojFakture = p.BrojFakture ?? string.Empty,
                         Radnik = p.Radnik ?? string.Empty,
+                        Vrijednost = p.IznosFakture,
                         RadnikName = db.Radnici
                             .Where(r => r.IdRadnika.ToString() == p.Radnik)
                             .Select(r => r.Radnik)
@@ -359,7 +361,22 @@ namespace Caupo.ViewModels
                     })
                     .ToListAsync();
 
-                if (SelectedSupplier?.IdDobavljaca != selected.IdDobavljaca)
+                var stavkeNamirnica = await (
+                    from u in db.UlazRepromaterijal.AsNoTracking()
+                    join s in db.UlazRepromaterijalStavka.AsNoTracking()
+                        on u.BrojUlaza equals s.BrojUlaza
+                    where u.Dobavljac == id
+                    select s
+                ).ToListAsync();
+
+                var vrijednostiNamirnica = stavkeNamirnica
+                    .GroupBy(x => x.BrojUlaza)
+                    .ToDictionary(g => g.Key, g => g.Sum(x => x.NabavnaVrijednost));
+
+                foreach (var ulaz in namirnice)
+                    ulaz.Vrijednost = vrijednostiNamirnica.GetValueOrDefault(ulaz.BrojUlaza);
+
+                if (!ReferenceEquals(SelectedSupplier, selected))
                     return;
 
                 StockIn.Clear();
@@ -370,6 +387,8 @@ namespace Caupo.ViewModels
                 {
                     StockIn.Add(ulaz);
                 }
+
+                OnPropertyChanged(nameof(IznosRacuna));
             }
             catch (Exception ex)
             {
@@ -377,27 +396,21 @@ namespace Caupo.ViewModels
             }
         }
 
-        public async Task<decimal> IznosRacuna(int brojRacuna)
+        private void LoadFirma()
         {
-            using var db = new AppDbContext();
-
-            return await db.RacunStavka
-                .Where(x => x.BrojRacuna == brojRacuna)
-                .SumAsync(x => x.Kolicina * x.Cijena) ?? 0m;
-        }
-
-        public async Task LoadFirmaAsync()
-        {
-            try
+            Firma = new TblFirma
             {
-                using var db = new AppDbContext();
-
-                Firma = await db.Firma.AsNoTracking().FirstOrDefaultAsync();
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine(ex);
-            }
+                NazivFirme = Settings.Default.Firma,
+                Adresa = Settings.Default.Adresa,
+                Grad = Settings.Default.Mjesto,
+                JIB = Settings.Default.JIB,
+                PDV = Settings.Default.PDV,
+                ZiroRacun = Settings.Default.ZR,
+                Telefon = Settings.Default.Telefon,
+                Email = Settings.Default.Email,
+                KontaktOsoba = Settings.Default.KontaktOsoba,
+                PostanskiBroj = Settings.Default.PostanskiBroj
+            };
         }
 
         public async Task LoadSuppliersAsync()
@@ -431,8 +444,7 @@ namespace Caupo.ViewModels
             {
                 if (obj is not TblDobavljaci d) return false;
 
-                return
-                    string.IsNullOrEmpty(q) ||
+                return string.IsNullOrEmpty(q) ||
                     (d.JIB?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false) ||
                     (d.Dobavljac?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false) ||
                     (d.PDV?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false) ||
@@ -463,16 +475,11 @@ namespace Caupo.ViewModels
             ShowMessage("GREŠKA", message + Environment.NewLine + ex.Message);
         }
 
-        protected virtual void OnErrorOccurred(string? message)
-        {
-            ErrorOccurred?.Invoke(this, message);
-        }
+        protected virtual void OnErrorOccurred(string? message) => ErrorOccurred?.Invoke(this, message);
 
-        protected virtual void OnPropertyChanged(
-            [CallerMemberName] string? propertyName = null)
+        protected virtual void OnPropertyChanged([CallerMemberName] string? propertyName = null)
         {
-            PropertyChanged?.Invoke(this,
-                new PropertyChangedEventArgs(propertyName));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
         }
     }
 }

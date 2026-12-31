@@ -222,7 +222,8 @@ namespace Caupo.ViewModels
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
         }
 
-        // Komande su jedinstvena ulazna tačka za tastaturu, miš i touch.
+        // Komande za tastaturu, miš i touch.
+
         private sealed class KitchenCommand : ICommand
         {
             private readonly Action<object?> _execute;
@@ -276,12 +277,18 @@ namespace Caupo.ViewModels
 
         public ObservableCollection<DisplayOrder> Orders { get; set; } = new();
 
-        // Nove narudžbe čekaju F12; potvrđene se prikazuju hronološki.
+        // Nove narudžbe čekaju F12.
+
         private readonly Queue<DisplayOrder> _pendingOrders = new();
         private readonly HashSet<int> _pendingOrderNumbers = new();
-        private bool _initialOrdersLoaded;
 
-        // Historija posljednjih 10 završavanja, bez obzira na F5, miš ili touch.
+        private bool _initialOrdersLoaded;
+        private int _lastKitchenBlockId;
+
+        public bool IsKitchenDisplayOpen { get; set; }
+
+        // Historija posljednjih 10 završavanja.
+
         private readonly Stack<(DisplayOrder Order, List<int> ItemIds)> _undoHistory = new();
 
         public event EventHandler? PendingOrdersChanged;
@@ -342,7 +349,6 @@ namespace Caupo.ViewModels
             OnPropertyChanged(nameof(CanUndo));
             RefreshCommands();
 
-            // Čuvamo samo posljednjih 10 uspješnih završavanja.
             if (_undoHistory.Count <= 10)
                 return;
 
@@ -378,7 +384,6 @@ namespace Caupo.ViewModels
                         action.ItemIds.Contains(s.IdStavke) && s.Zavrseno == "DA")
                     .ToListAsync();
 
-                // Djelimičan Undo ne dozvoljavamo.
                 if (items.Count != action.ItemIds.Count)
                 {
                     Debug.WriteLine($"[KUHINJA] Undo odbijen: promijenjeno stanje bloka {action.Order.Number}.");
@@ -484,10 +489,13 @@ namespace Caupo.ViewModels
 
             timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
 
-            timer.Tick += (s, e) =>
+            timer.Tick += async (s, e) =>
             {
                 foreach (var order in Orders)
                     order.Elapsed = DateTime.Now - order.OrderTime;
+
+                if (IsKitchenDisplayOpen)
+                    await LoadPendingOrdersAsync();
             };
 
             Orders.CollectionChanged += Orders_CollectionChanged;
@@ -514,7 +522,6 @@ namespace Caupo.ViewModels
                 ? Orders.FirstOrDefault(o => o.Number == _selectedOrderNumber.Value)
                 : null;
 
-            // Tokom F5 čuvamo identitet selekcije uprkos privremenom IsBusy stanju.
             if (!_finishingKeyboardSelection)
             {
                 if (order == null || order.IsBusy)
@@ -606,24 +613,28 @@ namespace Caupo.ViewModels
         }
 
         // F1
+
         public void SelectPreviousOrder()
         {
             SelectOrder(-1);
         }
 
         // F2
+
         public void SelectNextOrder()
         {
             SelectOrder(1);
         }
 
         // F3
+
         public void SelectPreviousItem()
         {
             SelectItem(-1);
         }
 
         // F4
+
         public void SelectNextItem()
         {
             SelectItem(1);
@@ -650,7 +661,6 @@ namespace Caupo.ViewModels
             if (_selectedItemId.HasValue && (item == null || !item.CanFinish))
                 return;
 
-            // Označena grupa ima prednost nad pojedinačnom selekcijom tastature.
             if (order.Items.Any(i => i.IsMarked && i.CanFinish))
                 item = null;
 
@@ -677,7 +687,6 @@ namespace Caupo.ViewModels
                     {
                         if (!item.IsFinished)
                         {
-                            // Ako spremanje nije uspjelo, ostajemo na istoj stavci.
                             _selectedItemId = item.IdStavke;
                         }
                         else
@@ -696,7 +705,6 @@ namespace Caupo.ViewModels
                 }
                 else
                 {
-                    // Biramo narednu postojeću narudžbu prema prethodnom redoslijedu.
                     int? nextOrderNumber = null;
 
                     if (oldOrderIndex >= 0)
@@ -729,61 +737,98 @@ namespace Caupo.ViewModels
         }
 
         // =====================================================
-        // UČITAVANJE NARUDŽBI
+        // UČITAVANJE I SINHRONIZACIJA NARUDŽBI
         // =====================================================
 
         public async Task LoadPendingOrdersAsync()
         {
-            await _operationGate.WaitAsync();
+            if (!await _operationGate.WaitAsync(0))
+                return;
 
             try
             {
-                using var db = new AppDbContext();
+                bool initialLoad = !_initialOrdersLoaded;
+                int previousBlockId = _lastKitchenBlockId;
 
-                var headers = await db.Kuhinja.AsNoTracking()
-                    .Where(k => db.KuhinjaStavke.Any(s => s.IdKuhinje == k.IdKuhinje && s.Zavrseno == "NE"))
-                    .OrderBy(k => k.Datum)
-                    .ThenByDescending(k => k.IdKuhinje)
-                    .ToListAsync();
+                int[] knownIds = Orders.Select(o => o.Number)
+                    .Concat(_pendingOrderNumbers)
+                    .Distinct()
+                    .ToArray();
 
-                var ids = headers.Select(h => h.IdKuhinje).ToList();
-
-                var allItems = await db.KuhinjaStavke.AsNoTracking()
-                    .Where(s => ids.Contains(s.IdKuhinje))
-                    .OrderBy(s => s.IdStavke)
-                    .ToListAsync();
-
-                var loaded = headers.Select(h => new DisplayOrder
+                var result = await Task.Run(async () =>
                 {
-                    Number = h.IdKuhinje,
-                    Waiter = h.Radnik ?? string.Empty,
-                    TableName = h.NazivStola ?? string.Empty,
-                    OrderTime = h.Datum,
-                    Elapsed = DateTime.Now - h.Datum,
-                    Items = new ObservableCollection<OrderItem>(
-                        allItems.Where(s => s.IdKuhinje == h.IdKuhinje)
-                            .Select(s => new OrderItem
-                            {
-                                IdStavke = s.IdStavke,
-                                Name = s.Artikl ?? string.Empty,
-                                Note = s.Note ?? string.Empty,
-                                Quantity = s.Kolicina,
-                                IsFinished = s.Zavrseno == "DA"
-                            }))
-                }).ToList();
+                    using var db = new AppDbContext();
 
-                if (!_initialOrdersLoaded)
+                    int latestBlockId = await db.Kuhinja
+                        .MaxAsync(k => (int?)k.IdKuhinje) ?? 0;
+
+                    if (!initialLoad && latestBlockId == previousBlockId)
+                        return (LatestBlockId: latestBlockId, Orders: new List<DisplayOrder>());
+
+                    var query = db.Kuhinja.AsNoTracking()
+                        .Where(k => k.IdKuhinje <= latestBlockId && !knownIds.Contains(k.IdKuhinje));
+
+                    if (!initialLoad)
+                        query = query.Where(k => k.IdKuhinje > previousBlockId);
+
+                    var headers = await query
+                        .Where(k => db.KuhinjaStavke.Any(s => s.IdKuhinje == k.IdKuhinje && s.Zavrseno == "NE"))
+                        .OrderBy(k => k.Datum)
+                        .ThenBy(k => k.IdKuhinje)
+                        .ToListAsync();
+
+                    if (headers.Count == 0)
+                        return (LatestBlockId: latestBlockId, Orders: new List<DisplayOrder>());
+
+                    var ids = headers.Select(h => h.IdKuhinje).ToList();
+
+                    var allItems = await db.KuhinjaStavke.AsNoTracking()
+                        .Where(s => ids.Contains(s.IdKuhinje))
+                        .OrderBy(s => s.IdStavke)
+                        .ToListAsync();
+
+                    var loaded = headers.Select(h => new DisplayOrder
+                    {
+                        Number = h.IdKuhinje,
+                        Waiter = h.Radnik ?? string.Empty,
+                        TableName = h.NazivStola ?? string.Empty,
+                        OrderTime = h.Datum,
+                        Elapsed = DateTime.Now - h.Datum,
+                        Items = new ObservableCollection<OrderItem>(
+                            allItems.Where(s => s.IdKuhinje == h.IdKuhinje)
+                                .Select(s => new OrderItem
+                                {
+                                    IdStavke = s.IdStavke,
+                                    Name = s.Artikl ?? string.Empty,
+                                    Note = s.Note ?? string.Empty,
+                                    Quantity = s.Kolicina,
+                                    IsFinished = s.Zavrseno == "DA"
+                                }))
+                    })
+                    .Where(o => o.Items.Any(i => !i.IsFinished))
+                    .ToList();
+
+                    return (LatestBlockId: latestBlockId, Orders: loaded);
+                });
+
+                foreach (var order in result.Orders)
                 {
-                    foreach (var order in loaded.OrderBy(o => o.OrderTime).ThenBy(o => o.Number))
+                    if (initialLoad)
                     {
                         if (!_pendingOrderNumbers.Contains(order.Number))
                             InsertOrderSorted(order);
                     }
-
-                    _initialOrdersLoaded = true;
+                    else
+                    {
+                        AddOrder(order);
+                    }
                 }
 
-                RefreshKeyboardSelection();
+                _lastKitchenBlockId = result.LatestBlockId;
+                _initialOrdersLoaded = true;
+
+                if (initialLoad || result.Orders.Count > 0)
+                    RefreshKeyboardSelection();
             }
             catch (Exception ex)
             {
@@ -989,6 +1034,7 @@ namespace Caupo.ViewModels
             {
                 order.IsBusy = false;
                 _operationGate.Release();
+                RefreshKeyboardSelection();
                 RefreshCommands();
             }
         }

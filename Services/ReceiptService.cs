@@ -104,7 +104,7 @@ namespace Caupo.Services
                     throw new FiscalException("Jedan od artikala više nije dostupan.");
 
                 if (!artikl.Cijena.HasValue)
-                    throw new FiscalException("Artikl '{artikl.Artikl}' nema definisanu cijenu.");
+                    throw new FiscalException($"Artikl '{artikl.Artikl}' nema definisanu cijenu.");
 
                 if (artikl.Cijena.Value != item.ExpectedUnitPrice)
                     throw new FiscalException($"Cijena artikla '{artikl.Artikl}' je promijenjena. Osvježite artikle.");
@@ -159,7 +159,7 @@ namespace Caupo.Services
             var kupac = await LoadBuyerAsync(db, idKupca, cancellationToken);
 
             var narudzba = await db.NarudzbeStavke.AsNoTracking()
-                .Where(x => x.IdNarudzbe == idStola && x.Sala == sala)
+                .Where(x => x.Sala == sala && x.IdNarudzbe == idStola)
                 .OrderBy(x => x.Tura)
                 .ThenBy(x => x.IdStavke)
                 .ToListAsync(cancellationToken);
@@ -277,6 +277,15 @@ namespace Caupo.Services
 
             try
             {
+                if (request.Cashier.Id is not int idRadnika)
+                    return FiscalResult.Failed("Konobar nije prijavljen.");
+
+                await using (var db = new AppDbContext())
+                {
+                    if (!await db.Radnici.AnyAsync(x => x.IdRadnika == idRadnika && x.Aktivan))
+                        return FiscalResult.Failed("Konobar više nije aktivan.");
+                }
+
                 fiscalService = FiscalServiceFactory.Create(Settings.Default.Country);
             }
             catch (Exception ex)
@@ -358,7 +367,8 @@ namespace Caupo.Services
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
 
-            _ = MobileUpdatesService.NotifyOrdersChangedAsync(new MobileUpdatesService.OrderTableKey(receipt.Sala, receipt.IdStola));
+            _ = MobileUpdatesService.NotifyOrdersChangedAsync(
+                new MobileUpdatesService.OrderTableKey(receipt.Sala, receipt.IdStola));
 
             Debug.WriteLine($"[RECEIPT] Naplaćene stavke uklonjene. Sala={receipt.Sala}, Sto={receipt.IdStola}.");
 
@@ -373,18 +383,38 @@ namespace Caupo.Services
         {
             var kuhinjaStavke = request.Items.Where(x => x.Proizvod == 1).ToList();
             var sankStavke = request.Items.Where(x => x.Proizvod == 0).ToList();
+            var errors = new List<string>();
 
             if (kuhinjaStavke.Count > 0)
             {
-                var printer = new BlokPrinter(kuhinjaStavke, "Kuhinja", "Kasa", "Kasa", request.Cashier.Name);
-                await printer.Print();
+                try
+                {
+                    var printer = new BlokPrinter(kuhinjaStavke, "Kuhinja", "Kasa", "Kasa", request.Cashier.Name);
+                    await printer.Print();
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine("[RECEIPT] Greška kuhinjskog bloka: " + ex);
+                    errors.Add($"Kuhinja: {ex.Message}");
+                }
             }
 
             if (sankStavke.Count > 0)
             {
-                var printer = new BlokPrinter(sankStavke, "Sank", "Kasa", "Kasa", request.Cashier.Name);
-                await printer.Print();
+                try
+                {
+                    var printer = new BlokPrinter(sankStavke, "Sank", "Kasa", "Kasa", request.Cashier.Name);
+                    await printer.Print();
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine("[RECEIPT] Greška šank bloka: " + ex);
+                    errors.Add($"Šank: {ex.Message}");
+                }
             }
+
+            if (errors.Count > 0)
+                throw new InvalidOperationException(string.Join(Environment.NewLine, errors));
         }
 
         // =====================================================
@@ -395,7 +425,7 @@ namespace Caupo.Services
             CancellationToken cancellationToken)
         {
             var radnik = await db.Radnici.AsNoTracking()
-                .FirstOrDefaultAsync(x => x.IdRadnika == idRadnika, cancellationToken);
+                .FirstOrDefaultAsync(x => x.Aktivan && x.IdRadnika == idRadnika, cancellationToken);
 
             return radnik ?? throw new FiscalException("Konobar više nije dostupan.");
         }

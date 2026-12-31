@@ -466,25 +466,38 @@ namespace Caupo.Views
 
 
         #region UREĐIVANJE POJEDINAČNOG ARTIKLA
+
+
         private static TblPoreskeStope? GetNonVatTaxRate(IEnumerable<TblPoreskeStope> stope)
         {
-            string oznaka = Settings.Default.Country?.Trim() switch
+            var aktivneStope = stope
+                .Where(x => x.Aktivna && x.Postotak == 0m)
+                .ToList();
+
+            string country = Settings.Default.Country?.Trim() ?? string.Empty;
+
+            if (country == "Srbija" &&
+                string.Equals(Settings.Default.SrbijaEnvironment?.Trim(), "Sandbox", StringComparison.OrdinalIgnoreCase))
+            {
+                var testneStope = aktivneStope
+                    .Where(x => string.Equals(x.Opis?.Trim(), "N-TAX", StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+
+                if (testneStope.Count == 1)
+                    return testneStope[0];
+            }
+
+            string oznaka = country switch
             {
                 "FederacijaBiH" => "A",
-                "RepublikaSrpska" => "A",
+                "RepublikaSrpska" => "\u0410",
                 "Srbija" => "\u0410",
                 "Hrvatska" => "0",
                 _ => string.Empty
             };
 
-            if (string.IsNullOrWhiteSpace(oznaka))
-                return null;
-
-            var odgovarajuceStope = stope
-                .Where(x => x.Aktivna &&
-                            x.Postotak.HasValue &&
-                            string.Equals(x.Oznaka?.Trim(), oznaka, StringComparison.Ordinal))
-                .Take(2)
+            var odgovarajuceStope = aktivneStope
+                .Where(x => string.Equals(x.Oznaka?.Trim(), oznaka, StringComparison.Ordinal))
                 .ToList();
 
             return odgovarajuceStope.Count == 1 ? odgovarajuceStope[0] : null;
@@ -1369,13 +1382,19 @@ namespace Caupo.Views
         // Puni izbor jedinica mjere za grupno uređivanje postojećih artikala.
         private void ConfigureBatchUnit(ArticlesViewModel viewModel)
         {
+            bool hasFractionalNormativ = viewModel.Artikli
+                .Where(viewModel.IsArticleChecked)
+                .Any(x => x.VrstaArtikla == 0 && x.Normativ != 1m);
+
             var units = new List<BatchUnitOption>
-            {
-                new BatchUnitOption (null, "Ne mijenjaj")
-            };
+    {
+        new BatchUnitOption(null, "Ne mijenjaj")
+    };
 
             units.AddRange(
                 viewModel.JediniceMjere
+                    .Where(x => !hasFractionalNormativ ||
+                        string.Equals(x.ToString().Trim(), "lit", StringComparison.OrdinalIgnoreCase))
                     .OrderBy(x => x.IdJedinice)
                     .Select(x => new BatchUnitOption(x.IdJedinice, x.ToString()))
             );
@@ -1628,13 +1647,7 @@ namespace Caupo.Views
             if (string.IsNullOrWhiteSpace(text))
                 return false;
 
-            text = text.Trim();
-
-            if (decimal.TryParse(text, NumberStyles.Number, CultureInfo.CurrentCulture, out value))
-                return true;
-
-            string normalized = text.Replace(',', '.');
-            return decimal.TryParse(normalized, NumberStyles.Number, CultureInfo.InvariantCulture, out value);
+            return TryParseArticlePrice(text, out value);
         }
 
         // Prikazuje standardnu poruku grupnog editora.

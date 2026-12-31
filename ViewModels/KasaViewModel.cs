@@ -266,7 +266,6 @@ namespace Caupo.ViewModels
 
                 OnPropertyChanged(nameof(IsMultiUser));
                 OnPropertyChanged(nameof(IsMultiUserVisible));
-
                 UpdateMultiUserState();
             }
         }
@@ -281,7 +280,6 @@ namespace Caupo.ViewModels
 
                 OnPropertyChanged(nameof(IsLoggedIn));
                 OnPropertyChanged(nameof(IsMultiUserVisible));
-
                 UpdateMultiUserState();
             }
         }
@@ -383,7 +381,6 @@ namespace Caupo.ViewModels
             {
                 IsMultiUser = false;
                 IsLoggedIn = true;
-
                 Debug.WriteLine("[KASA] CheckMultiUserAsync: " + ex);
             }
 
@@ -443,7 +440,6 @@ namespace Caupo.ViewModels
                 Debug.WriteLine($"[KASA PERF] SQLite artikli: {sw.ElapsedMilliseconds} ms");
 
                 sw.Restart();
-
                 RefreshArticles();
 
                 Debug.WriteLine($"[KASA PERF] RefreshArticles ukupno: {sw.ElapsedMilliseconds} ms");
@@ -535,7 +531,6 @@ namespace Caupo.ViewModels
             Debug.WriteLine($"[KASA PERF] Filtriranje {noviArtikli.Count} artikala: {sw.ElapsedMilliseconds} ms");
 
             sw.Restart();
-
             PrikazaniArtikli.Clear();
 
             foreach (var artikl in noviArtikli)
@@ -688,7 +683,7 @@ namespace Caupo.ViewModels
             await using var db = new AppDbContext();
 
             var radnik = await db.Radnici.AsNoTracking()
-                .FirstOrDefaultAsync(r => r.Lozinka == pin.Trim());
+                .FirstOrDefaultAsync(r => r.Aktivan && r.Lozinka == pin.Trim());
 
             if (radnik != null)
                 IsLoggedIn = true;

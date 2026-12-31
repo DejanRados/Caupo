@@ -158,7 +158,7 @@ namespace Caupo.Server
                 await using var db = new AppDbContext();
 
                 var waiterNames = await db.Radnici.AsNoTracking()
-                    .Where(x => x.IdRadnika == source.WorkerId || x.IdRadnika == targetWaiterId)
+                    .Where(x => x.Aktivan && (x.IdRadnika == source.WorkerId || x.IdRadnika == targetWaiterId))
                     .Select(x => new { x.IdRadnika, x.Radnik }).ToListAsync(cancellationToken);
 
                 var sourceName = waiterNames.FirstOrDefault(x => x.IdRadnika == source.WorkerId)?.Radnik;
@@ -454,12 +454,27 @@ namespace Caupo.Server
                     await using var command = sqlite.CreateCommand();
 
                     command.CommandText = @"
-                        SELECT COALESCE(SUM(caupo_line_cents(s.Kolicina, s.Cijena)), 0)
-                        FROM tblRacuni r
-                        INNER JOIN tblRacunStavke s ON s.BrojRacuna = r.BrojRacuna
-                        WHERE r.Radnik = @radnik AND r.Datum >= @od AND r.Datum < @do
-                          AND (r.TipRacuna IS NULL OR r.TipRacuna <> 'Storno' COLLATE NOCASE)
-                          AND (r.Reklamiran IS NULL OR r.Reklamiran <> 'DA' COLLATE NOCASE);";
+                        WITH Promet AS
+                        (
+                            SELECT r.BrojRacuna, 1 AS Znak
+                            FROM tblRacuni r
+                            WHERE r.Radnik = @radnik
+                              AND r.Datum >= @od AND r.Datum < @do
+                              AND (r.TipRacuna IS NULL OR r.TipRacuna <> 'Storno' COLLATE NOCASE)
+
+                            UNION ALL
+
+                            SELECT r.BrojRacuna, -1 AS Znak
+                            FROM tblRacuni r
+                            WHERE r.Radnik = @radnik
+                              AND r.Reklamiran = 'DA' COLLATE NOCASE
+                              AND (r.TipRacuna IS NULL OR r.TipRacuna <> 'Storno' COLLATE NOCASE)
+                              AND COALESCE(r.DatumRefundRacuna, r.Datum) >= @od
+                              AND COALESCE(r.DatumRefundRacuna, r.Datum) < @do
+                        )
+                        SELECT COALESCE(SUM(p.Znak * caupo_line_cents(s.Kolicina, s.Cijena)), 0)
+                        FROM Promet p
+                        INNER JOIN tblRacunStavke s ON s.BrojRacuna = p.BrojRacuna;";
 
                     command.Parameters.AddWithValue("@radnik", workerId.ToString(System.Globalization.CultureInfo.InvariantCulture));
                     command.Parameters.AddWithValue("@od", today);
@@ -579,7 +594,7 @@ namespace Caupo.Server
                 await using var db = new AppDbContext();
 
                 var workerIds = await db.Radnici.AsNoTracking()
-                    .Where(x => x.Radnik == waiterName)
+                    .Where(x => x.Aktivan && x.Radnik == waiterName)
                     .Select(x => x.IdRadnika)
                     .Take(2)
                     .ToListAsync();
@@ -614,7 +629,7 @@ namespace Caupo.Server
             await using var db = new AppDbContext();
 
             var waiterName = await db.Radnici.AsNoTracking()
-                .Where(x => x.IdRadnika == receiver.WorkerId)
+                .Where(x => x.Aktivan && x.IdRadnika == receiver.WorkerId)
                 .Select(x => x.Radnik).FirstOrDefaultAsync(cancellationToken);
 
             if (string.IsNullOrWhiteSpace(waiterName) || !TryGetConnection(connectionId, out _))

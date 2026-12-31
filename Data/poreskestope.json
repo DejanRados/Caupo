@@ -1,100 +1,149 @@
 {
-  "version": 2,
-  "updated": "2026-12-30",
+  "version": 4,
+  "updated": "2026-12-31",
   "countries": {
-    "Hrvatska": {
-      "rates": [
-        {
-          "opis": "PDV 0%",
-          "postotak": 0,
-          "oznaka": "0"
-        },
-        {
-          "opis": "PDV 5%",
-          "postotak": 5,
-          "oznaka": "5"
-        },
-        {
-          "opis": "PDV 13%",
-          "postotak": 13,
-          "oznaka": "13"
-        },
-        {
-          "opis": "PDV 25%",
-          "postotak": 25,
-          "oznaka": "25"
-        }
-      ]
-    },
     "FederacijaBiH": {
       "rates": [
         {
-          "opis": "Korisnik nije u PDV-u za sve artikle",
+          "oznaka": "A",
           "postotak": 0,
-          "oznaka": "A"
+          "opis": "Korisnik nije u sistemu PDV-a"
         },
         {
-          "opis": "Korisnik je u PDV-u za sve artikle",
+          "oznaka": "E",
           "postotak": 17,
-          "oznaka": "E"
+          "opis": "Opšta stopa PDV-a"
         },
         {
-          "opis": "Posebna poreska stopa, trenutno se ne koristi",
+          "oznaka": "J",
           "postotak": 0,
-          "oznaka": "J"
+          "opis": "Nedefinisana poreska stopa"
         },
         {
-          "opis": "Korisnik u PDV-u, artikl oslobođen PDV-a",
+          "oznaka": "K",
           "postotak": 0,
-          "oznaka": "K"
+          "opis": "Oslobođeno PDV-a"
         }
       ]
     },
     "RepublikaSrpska": {
       "rates": [
         {
-          "opis": "Korisnik nije u PDV-u za sve artikle",
+          "oznaka": "А",
           "postotak": 0,
-          "oznaka": "A"
+          "opis": "Korisnik nije u sistemu PDV-a"
         },
         {
-          "opis": "Korisnik je u PDV-u za sve artikle",
+          "oznaka": "Е",
           "postotak": 17,
-          "oznaka": "E"
+          "opis": "Opšta stopa PDV-a"
         },
         {
-          "opis": "Posebna poreska stopa, trenutno se ne koristi",
+          "oznaka": "Ј",
           "postotak": 0,
-          "oznaka": "J"
+          "opis": "Nedefinisana poreska stopa"
         },
         {
-          "opis": "Korisnik u PDV-u, artikl oslobođen PDV-a",
+          "oznaka": "К",
           "postotak": 0,
-          "oznaka": "K"
+          "opis": "Oslobođeno PDV-a"
         }
       ]
     },
     "Srbija": {
       "rates": [
         {
-          "opis": "Opšta stopa PDV-a",
+          "oznaka": "А",
+          "postotak": 0,
+          "opis": "Korisnik nije u sistemu PDV-a"
+        },
+        {
+          "oznaka": "Г",
+          "postotak": 0,
+          "opis": "Oslobođeno PDV-a"
+        },
+        {
+          "oznaka": "Ђ",
           "postotak": 20,
-          "oznaka": "Ђ"
+          "opis": "Opšta stopa PDV-a"
         },
         {
-          "opis": "Posebna stopa PDV-a",
+          "oznaka": "Е",
           "postotak": 10,
-          "oznaka": "Е"
+          "opis": "Posebna stopa PDV-a"
+        }
+      ]
+    },
+    "SrbijaSandbox": {
+      "rates": [
+        {
+          "oznaka": "F",
+          "postotak": 11,
+          "opis": "ECAL"
         },
         {
-          "opis": "Van sistema PDV-a",
+          "oznaka": "N",
           "postotak": 0,
-          "oznaka": "А"
+          "opis": "N-TAX"
         },
         {
-          "opis": "Oslobođeno PDV-a",
+          "oznaka": "P",
+          "postotak": 0.5,
+          "opis": "PBL"
+        },
+        {
+          "oznaka": "E",
+          "postotak": 6,
+          "opis": "STT"
+        },
+        {
+          "oznaka": "T",
+          "postotak": 2,
+          "opis": "TOTL"
+        },
+        {
+          "oznaka": "A",
+          "postotak": 10,
+          "opis": "VAT"
+        },
+        {
+          "oznaka": "B",
           "postotak": 0,
-          "oznaka": "Г"
+          "opis": "VAT"
+        },
+        {
+          "oznaka": "Ж",
+          "postotak": 19,
+          "opis": "VAT"
+        },
+        {
+          "oznaka": "C",
+          "postotak": 0,
+          "opis": "VAT-EXCL"
+        }
+      ]
+    },
+    "Hrvatska": {
+      "rates": [
+        {
+          "oznaka": "0",
+          "postotak": 0,
+          "opis": "Bez PDV-a"
+        },
+        {
+          "oznaka": "5",
+          "postotak": 5,
+          "opis": "PDV 5%"
+        },
+        {
+          "oznaka": "13",
+          "postotak": 13,
+          "opis": "PDV 13%"
+        },
+        {
+          "oznaka": "25",
+          "postotak": 25,
+          "opis": "PDV 25%"
         }
       ]
     }

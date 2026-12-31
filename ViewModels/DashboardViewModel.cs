@@ -88,6 +88,7 @@ namespace Caupo.ViewModels
                 if (_selectedReport == value) return;
 
                 _selectedReport = value;
+
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(IsArticleReport));
                 OnPropertyChanged(nameof(IsWorkerReport));
@@ -126,10 +127,12 @@ namespace Caupo.ViewModels
             set
             {
                 if (ReferenceEquals(_selectedWorker, value)) return;
+
                 _selectedWorker = value;
                 OnPropertyChanged();
 
-                if (IsWorkerReport) ShowWorkerArticles();
+                if (IsWorkerReport)
+                    ShowWorkerArticles();
             }
         }
 
@@ -184,7 +187,10 @@ namespace Caupo.ViewModels
 
         public async Task ShiftTurnoverAsync(int direction)
         {
-            _turnoverPeriod = _turnoverYearly ? _turnoverPeriod.AddYears(direction) : _turnoverPeriod.AddMonths(direction);
+            _turnoverPeriod = _turnoverYearly
+                ? _turnoverPeriod.AddYears(direction)
+                : _turnoverPeriod.AddMonths(direction);
+
             OnPropertyChanged(nameof(TurnoverPeriodText));
 
             await LoadTurnoverAsync();
@@ -196,15 +202,15 @@ namespace Caupo.ViewModels
 
             DateTime start = new(_turnoverPeriod.Year, _turnoverYearly ? 1 : _turnoverPeriod.Month, 1);
             DateTime end = _turnoverYearly ? start.AddYears(1) : start.AddMonths(1);
+
             var key = (_turnoverYearly, start.Year, _turnoverYearly ? 0 : start.Month);
 
             _turnoverLoading = true;
             _turnoverDays = null;
             _turnoverImage = null;
-            OnPropertyChanged(nameof(TurnoverImage));
-
             _turnoverError = string.Empty;
 
+            OnPropertyChanged(nameof(TurnoverImage));
             OnPropertyChanged(nameof(TurnoverLoading));
             OnPropertyChanged(nameof(TurnoverError));
 
@@ -226,11 +232,15 @@ namespace Caupo.ViewModels
                         {
                             string dateText = reader.GetString(0);
 
-                            if (!DateTime.TryParseExact(dateText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime day))
+                            if (!DateTime.TryParseExact(dateText, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                                DateTimeStyles.None, out DateTime day))
                                 continue;
 
                             int dayIndex = (day - start).Days;
-                            int type = reader.IsDBNull(1) ? 2 : Convert.ToInt32(reader.GetValue(1), CultureInfo.InvariantCulture);
+
+                            int type = reader.IsDBNull(1)
+                                ? 2
+                                : Convert.ToInt32(reader.GetValue(1), CultureInfo.InvariantCulture);
 
                             if (dayIndex >= 0 && dayIndex < days.GetLength(0))
                                 days[dayIndex, type is 0 or 1 ? type : 2] += ReadMoney(reader, 2);
@@ -286,7 +296,8 @@ namespace Caupo.ViewModels
 
             int index = (int)(x / slotWidth);
 
-            return new DateTime(_turnoverPeriod.Year, _turnoverYearly ? 1 : _turnoverPeriod.Month, 1).AddDays(index);
+            return new DateTime(_turnoverPeriod.Year,
+                _turnoverYearly ? 1 : _turnoverPeriod.Month, 1).AddDays(index);
         }
 
         public string? GetTurnoverTooltip(double fraction)
@@ -296,6 +307,7 @@ namespace Caupo.ViewModels
             if (day == null || _turnoverDays == null) return null;
 
             DateTime start = new(_turnoverPeriod.Year, _turnoverYearly ? 1 : _turnoverPeriod.Month, 1);
+
             int index = (day.Value - start).Days;
 
             decimal sank = _turnoverDays[index, 0];
@@ -324,16 +336,54 @@ namespace Caupo.ViewModels
             double totalHeight = topPadding + chartHeight + bottomLabelHeight;
 
             decimal max = 0m;
+            decimal min = 0m;
 
             for (int i = 0; i < count; i++)
-                max = Math.Max(max, days[i, 0] + days[i, 1] + days[i, 2]);
+            {
+                decimal positive = 0m;
+                decimal negative = 0m;
 
-            decimal step = max <= 2000m ? 0m : max <= 5000m ? 1000m : Math.Ceiling(max / 4000m) * 1000m;
+                for (int type = 0; type < 3; type++)
+                {
+                    decimal value = days[i, type];
+
+                    if (value >= 0m)
+                        positive += value;
+                    else
+                        negative += value;
+                }
+
+                max = Math.Max(max, positive);
+                min = Math.Min(min, negative);
+            }
+
+            decimal step = max <= 2000m
+                ? 0m
+                : max <= 5000m ? 1000m : Math.Ceiling(max / 4000m) * 1000m;
+
             decimal axisTop = max <= 2000m ? 2000m : Math.Ceiling(max / step) * step;
 
             List<decimal> axisLabels = max <= 2000m
                 ? new List<decimal> { 100m, 500m, 1000m, 2000m }
                 : Enumerable.Range(1, (int)(axisTop / step)).Select(i => i * step).ToList();
+
+            decimal axisBottom = 0m;
+
+            if (min < 0m)
+            {
+                decimal negativeStep = Math.Abs(min) <= 500m
+                    ? 100m
+                    : Math.Ceiling(Math.Abs(min) / 400m) * 100m;
+
+                axisBottom = -Math.Ceiling(Math.Abs(min) / negativeStep) * negativeStep;
+
+                for (decimal value = axisBottom; value < 0m; value += negativeStep)
+                    axisLabels.Add(value);
+
+                axisLabels.Add(0m);
+            }
+
+            decimal axisRange = axisTop - axisBottom;
 
             Brush[] colors =
             {
@@ -350,16 +400,17 @@ namespace Caupo.ViewModels
             {
                 dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, totalWidth, totalHeight));
 
-                double baseline = topPadding + chartHeight;
+                double baseline = topPadding + (double)(axisTop / axisRange) * chartHeight;
 
                 foreach (decimal value in axisLabels)
                 {
-                    double y = baseline - (double)(value / axisTop) * chartHeight;
+                    double y = baseline - (double)(value / axisRange) * chartHeight;
 
                     dc.DrawRectangle(gridBrush, null, new Rect(leftAxisWidth, y, plotWidth, 0.45));
 
                     var label = new FormattedText(value.ToString("N0", CultureInfo.InvariantCulture),
-                        CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 9, labelBrush, 1.0);
+                        CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                        new Typeface("Segoe UI"), 9, labelBrush, 1.0);
 
                     dc.DrawText(label, new Point(leftAxisWidth - label.Width - 7, y - label.Height / 2));
                 }
@@ -367,33 +418,50 @@ namespace Caupo.ViewModels
                 for (int i = 0; i < count; i++)
                 {
                     double x = leftAxisWidth + i * slotWidth + (slotWidth - barWidth) / 2d;
-                    double bottom = baseline;
+
+                    double positiveBottom = baseline;
+                    double negativeTop = baseline;
 
                     for (int type = 0; type < 3; type++)
                     {
                         decimal value = days[i, type];
 
-                        if (value <= 0m) continue;
+                        if (value == 0m) continue;
 
-                        double height = (double)(value / axisTop) * chartHeight;
-                        bottom -= height;
+                        double height = (double)(Math.Abs(value) / axisRange) * chartHeight;
 
-                        dc.DrawRectangle(colors[type], null, new Rect(x, bottom, barWidth, height));
+                        if (value > 0m)
+                        {
+                            positiveBottom -= height;
+
+                            dc.DrawRectangle(colors[type], null,
+                                new Rect(x, positiveBottom, barWidth, height));
+                        }
+                        else
+                        {
+                            dc.DrawRectangle(colors[type], null,
+                                new Rect(x, negativeTop, barWidth, height));
+
+                            negativeTop += height;
+                        }
                     }
 
                     if (monthly)
                     {
                         var label = new FormattedText((i + 1).ToString(CultureInfo.InvariantCulture),
-                            CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 8, labelBrush, 1.0);
+                            CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                            new Typeface("Segoe UI"), 8, labelBrush, 1.0);
 
                         double labelX = leftAxisWidth + i * slotWidth + (slotWidth - label.Width) / 2d;
 
-                        dc.DrawText(label, new Point(labelX, baseline + 2d));
+                        dc.DrawText(label, new Point(labelX, topPadding + chartHeight + 2d));
                     }
                     else if (i > 0 && start.AddDays(i).Day == 1)
                     {
                         double monthX = leftAxisWidth + i * slotWidth;
-                        dc.DrawRectangle(gridBrush, null, new Rect(monthX, topPadding, 0.6, chartHeight));
+
+                        dc.DrawRectangle(gridBrush, null,
+                            new Rect(monthX, topPadding, 0.6, chartHeight));
                     }
                 }
             }
@@ -401,21 +469,10 @@ namespace Caupo.ViewModels
             drawing.Freeze();
 
             var image = new DrawingImage(drawing);
-
             image.Freeze();
 
             return image;
         }
-
-        private const string TurnoverSql = @"
-            SELECT substr(r.Datum, 1, 10), COALESCE(s.VrstaArtikla, 2),
-                   COALESCE(SUM(CASE WHEN r.Reklamiran = 'DA' COLLATE NOCASE THEN 0
-                       ELSE caupo_line_cents(s.Kolicina, s.Cijena) END), 0)
-            FROM tblRacuni r
-            INNER JOIN tblRacunStavke s ON s.BrojRacuna = r.BrojRacuna
-            WHERE r.Datum >= @od AND r.Datum < @do
-              AND (r.TipRacuna IS NULL OR r.TipRacuna <> 'Storno' COLLATE NOCASE)
-            GROUP BY substr(r.Datum, 1, 10), COALESCE(s.VrstaArtikla, 2);";
 
         public IReadOnlyList<PieSlice> PaymentPie => BuildPie(
             ("Gotovina", Gotovina, Color.FromRgb(52, 138, 215)),
@@ -459,6 +516,10 @@ namespace Caupo.ViewModels
         {
             const double center = 66, radius = 62, labelRadius = 39;
 
+            // Kružni grafikon ne može ispravno prikazati negativne udjele.
+            if (values.Any(x => x.Value < 0m))
+                return Array.Empty<PieSlice>();
+
             var valid = values.Where(x => x.Value > 0).ToArray();
             decimal total = valid.Sum(x => x.Value);
 
@@ -484,8 +545,11 @@ namespace Caupo.ViewModels
                     double startRadians = angle * Math.PI / 180;
                     double endRadians = (angle + sweep) * Math.PI / 180;
 
-                    var start = new Point(center + radius * Math.Cos(startRadians), center + radius * Math.Sin(startRadians));
-                    var end = new Point(center + radius * Math.Cos(endRadians), center + radius * Math.Sin(endRadians));
+                    var start = new Point(center + radius * Math.Cos(startRadians),
+                        center + radius * Math.Sin(startRadians));
+
+                    var end = new Point(center + radius * Math.Cos(endRadians),
+                        center + radius * Math.Sin(endRadians));
 
                     var figure = new PathFigure
                     {
@@ -495,7 +559,8 @@ namespace Caupo.ViewModels
                     };
 
                     figure.Segments.Add(new LineSegment(start, true));
-                    figure.Segments.Add(new ArcSegment(end, new Size(radius, radius), 0, sweep > 180, SweepDirection.Clockwise, true));
+                    figure.Segments.Add(new ArcSegment(end, new Size(radius, radius),
+                        0, sweep > 180, SweepDirection.Clockwise, true));
 
                     geometry = new PathGeometry(new[] { figure });
                 }
@@ -570,6 +635,7 @@ namespace Caupo.ViewModels
                     if (stock.Count == 0)
                     {
                         SetArticles(Array.Empty<ArticleSummary>());
+
                         ErrorMessage = $"Knjiga kuhinje nije obračunata za {dan:dd.MM.yyyy}.";
                     }
                     else
@@ -586,7 +652,8 @@ namespace Caupo.ViewModels
                 }
 
                 var workers = await db.Radnici.AsNoTracking()
-                    .Select(x => new { x.IdRadnika, x.Radnik }).ToListAsync();
+                    .Select(x => new { x.IdRadnika, x.Radnik })
+                    .ToListAsync();
 
                 var workerNames = workers.ToDictionary(
                     x => x.IdRadnika.ToString(CultureInfo.InvariantCulture),
@@ -780,7 +847,8 @@ namespace Caupo.ViewModels
 
                 if (IsWorkerReport)
                 {
-                    SelectedWorker = Radnici.FirstOrDefault(x => x.Id == previousWorkerId) ?? Radnici.FirstOrDefault();
+                    SelectedWorker = Radnici.FirstOrDefault(x => x.Id == previousWorkerId)
+                        ?? Radnici.FirstOrDefault();
 
                     ShowWorkerArticles();
                 }
@@ -794,7 +862,8 @@ namespace Caupo.ViewModels
             }
             catch (Exception ex)
             {
-                if (IsStockReport) SetArticles(Array.Empty<ArticleSummary>());
+                if (IsStockReport)
+                    SetArticles(Array.Empty<ArticleSummary>());
 
                 ErrorMessage = "Greška pri učitavanju Dashboarda: " + ex.Message;
             }
@@ -903,70 +972,93 @@ namespace Caupo.ViewModels
         private static decimal ReadMoney(DbDataReader reader, int column) =>
             reader.IsDBNull(column) ? 0m : reader.GetInt64(column) / 100m;
 
-        private const string PaymentsSql = @"
-            WITH ReceiptTotals AS
+        // ============================================================
+        // ZAJEDNIČKA OSNOVA SVIH IZVJEŠTAJA
+        //
+        // Prodaja: datum originalnog računa, znak +1.
+        // Storno: datum refundacije originalnog računa, znak -1.
+        // Hrvatski zasebni storno dokument se ne računa dvaput.
+        // ============================================================
+
+        private const string PrometSql = @"
+            WITH Promet AS
             (
-                SELECT r.BrojRacuna, r.Radnik, r.NacinPlacanja, r.Reklamiran,
-                       SUM(caupo_line_cents(s.Kolicina, s.Cijena)) AS Iznos
+                SELECT r.BrojRacuna, r.Datum, r.Radnik, r.NacinPlacanja, 1 AS Znak
                 FROM tblRacuni r
-                INNER JOIN tblRacunStavke s ON s.BrojRacuna = r.BrojRacuna
                 WHERE r.Datum >= @od AND r.Datum < @do
                   AND (r.TipRacuna IS NULL OR r.TipRacuna <> 'Storno' COLLATE NOCASE)
-                GROUP BY r.BrojRacuna, r.Radnik, r.NacinPlacanja, r.Reklamiran
-            )
-            SELECT Radnik, NacinPlacanja,
-                   COALESCE(SUM(Iznos), 0) AS Bruto,
-                   COALESCE(SUM(CASE WHEN Reklamiran = 'DA' COLLATE NOCASE THEN Iznos ELSE 0 END), 0) AS Reklamirano
-            FROM ReceiptTotals
-            GROUP BY Radnik, NacinPlacanja;";
 
-        private const string CategoriesSql = @"
-            SELECT COALESCE(s.VrstaArtikla, 2) AS Vrsta,
-                   COALESCE(SUM(
-                       CASE WHEN r.Reklamiran = 'DA' COLLATE NOCASE THEN 0
-                            ELSE caupo_line_cents(s.Kolicina, s.Cijena) END
-                   ), 0) AS Iznos
-            FROM tblRacunStavke s
-            INNER JOIN tblRacuni r ON r.BrojRacuna = s.BrojRacuna
-            WHERE r.Datum >= @od AND r.Datum < @do
-              AND (r.TipRacuna IS NULL OR r.TipRacuna <> 'Storno' COLLATE NOCASE)
+                UNION ALL
+
+                SELECT r.BrojRacuna, COALESCE(r.DatumRefundRacuna, r.Datum),
+                       r.Radnik, r.NacinPlacanja, -1 AS Znak
+                FROM tblRacuni r
+                WHERE r.Reklamiran = 'DA' COLLATE NOCASE
+                  AND (r.TipRacuna IS NULL OR r.TipRacuna <> 'Storno' COLLATE NOCASE)
+                  AND COALESCE(r.DatumRefundRacuna, r.Datum) >= @od
+                  AND COALESCE(r.DatumRefundRacuna, r.Datum) < @do
+            )
+            ";
+
+        private const string TurnoverSql = PrometSql + @"
+            SELECT substr(p.Datum, 1, 10), COALESCE(s.VrstaArtikla, 2),
+                   COALESCE(SUM(p.Znak * caupo_line_cents(s.Kolicina, s.Cijena)), 0)
+            FROM Promet p
+            INNER JOIN tblRacunStavke s ON s.BrojRacuna = p.BrojRacuna
+            GROUP BY substr(p.Datum, 1, 10), COALESCE(s.VrstaArtikla, 2);";
+
+        private const string PaymentsSql = PrometSql + @"
+            SELECT p.Radnik, p.NacinPlacanja,
+                   COALESCE(SUM(CASE WHEN p.Znak = 1
+                       THEN caupo_line_cents(s.Kolicina, s.Cijena) ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN p.Znak = -1
+                       THEN caupo_line_cents(s.Kolicina, s.Cijena) ELSE 0 END), 0)
+            FROM Promet p
+            INNER JOIN tblRacunStavke s ON s.BrojRacuna = p.BrojRacuna
+            GROUP BY p.Radnik, p.NacinPlacanja;";
+
+        private const string CategoriesSql = PrometSql + @"
+            SELECT COALESCE(s.VrstaArtikla, 2),
+                   COALESCE(SUM(p.Znak * caupo_line_cents(s.Kolicina, s.Cijena)), 0)
+            FROM Promet p
+            INNER JOIN tblRacunStavke s ON s.BrojRacuna = p.BrojRacuna
             GROUP BY COALESCE(s.VrstaArtikla, 2);";
 
-        private const string ArticlesSql = @"
+        private const string ArticlesSql = PrometSql + @"
             SELECT COALESCE(s.Artikl, ''), s.JedinicaMjere, COALESCE(s.Cijena, 0),
-                   SUM(COALESCE(s.Kolicina, 0)), COALESCE(s.VrstaArtikla, 2),
-                   SUM(caupo_line_cents(s.Kolicina, s.Cijena))
-            FROM tblRacunStavke s
-            INNER JOIN tblRacuni r ON r.BrojRacuna = s.BrojRacuna
-            WHERE r.Datum >= @od AND r.Datum < @do
-              AND (r.TipRacuna IS NULL OR r.TipRacuna <> 'Storno' COLLATE NOCASE)
-              AND (r.Reklamiran IS NULL OR r.Reklamiran <> 'DA' COLLATE NOCASE)
+                   SUM(p.Znak * COALESCE(s.Kolicina, 0)),
+                   COALESCE(s.VrstaArtikla, 2),
+                   SUM(p.Znak * caupo_line_cents(s.Kolicina, s.Cijena))
+            FROM Promet p
+            INNER JOIN tblRacunStavke s ON s.BrojRacuna = p.BrojRacuna
             GROUP BY s.IdArtikla, s.Sifra, s.Artikl, s.JedinicaMjere,
-                     s.Cijena, COALESCE(s.VrstaArtikla, 2);";
+                     s.Cijena, COALESCE(s.VrstaArtikla, 2)
+            HAVING SUM(p.Znak * COALESCE(s.Kolicina, 0)) <> 0
+                OR SUM(p.Znak * caupo_line_cents(s.Kolicina, s.Cijena)) <> 0;";
 
-        private const string WorkerArticlesSql = @"
-            SELECT COALESCE(r.Radnik, ''), COALESCE(s.Artikl, ''), s.JedinicaMjere,
-                   COALESCE(s.Cijena, 0), SUM(COALESCE(s.Kolicina, 0)),
-                   SUM(caupo_line_cents(s.Kolicina, s.Cijena))
-            FROM tblRacunStavke s
-            INNER JOIN tblRacuni r ON r.BrojRacuna = s.BrojRacuna
-            WHERE r.Datum >= @od AND r.Datum < @do
-              AND (r.TipRacuna IS NULL OR r.TipRacuna <> 'Storno' COLLATE NOCASE)
-              AND (r.Reklamiran IS NULL OR r.Reklamiran <> 'DA' COLLATE NOCASE)
-            GROUP BY r.Radnik, s.IdArtikla, s.Sifra, s.Artikl, s.JedinicaMjere, s.Cijena;";
+        private const string WorkerArticlesSql = PrometSql + @"
+            SELECT COALESCE(p.Radnik, ''), COALESCE(s.Artikl, ''),
+                   s.JedinicaMjere, COALESCE(s.Cijena, 0),
+                   SUM(p.Znak * COALESCE(s.Kolicina, 0)),
+                   SUM(p.Znak * caupo_line_cents(s.Kolicina, s.Cijena))
+            FROM Promet p
+            INNER JOIN tblRacunStavke s ON s.BrojRacuna = p.BrojRacuna
+            GROUP BY p.Radnik, s.IdArtikla, s.Sifra, s.Artikl,
+                     s.JedinicaMjere, s.Cijena
+            HAVING SUM(p.Znak * COALESCE(s.Kolicina, 0)) <> 0
+                OR SUM(p.Znak * caupo_line_cents(s.Kolicina, s.Cijena)) <> 0;";
 
-        private const string ConsumptionSql = @"
+        private const string ConsumptionSql = PrometSql + @"
             SELECT n.Repromaterijal, COALESCE(n.JedinicaMjere, ''),
-                   SUM(COALESCE(s.Kolicina, 0) * COALESCE(n.Kolicina, 0))
-            FROM tblRacunStavke s
-            INNER JOIN tblRacuni r ON r.BrojRacuna = s.BrojRacuna
+                   SUM(p.Znak * COALESCE(s.Kolicina, 0) * COALESCE(n.Kolicina, 0))
+            FROM Promet p
+            INNER JOIN tblRacunStavke s ON s.BrojRacuna = p.BrojRacuna
             INNER JOIN tblNormativi n ON n.IdProizvoda = s.IdArtikla
-            WHERE r.Datum >= @od AND r.Datum < @do
-              AND s.VrstaArtikla = 1
-              AND (r.TipRacuna IS NULL OR r.TipRacuna <> 'Storno' COLLATE NOCASE)
-              AND (r.Reklamiran IS NULL OR r.Reklamiran <> 'DA' COLLATE NOCASE)
-              AND n.Repromaterijal IS NOT NULL AND n.Repromaterijal <> ''
+            WHERE s.VrstaArtikla = 1
+              AND n.Repromaterijal IS NOT NULL
+              AND n.Repromaterijal <> ''
             GROUP BY n.Repromaterijal, n.JedinicaMjere
+            HAVING SUM(p.Znak * COALESCE(s.Kolicina, 0) * COALESCE(n.Kolicina, 0)) <> 0
             ORDER BY n.Repromaterijal, n.JedinicaMjere;";
 
         private static string UnitName(int? unit) => unit switch
@@ -1016,7 +1108,6 @@ namespace Caupo.ViewModels
             if (EqualityComparer<T>.Default.Equals(field, value)) return;
 
             field = value;
-
             OnPropertyChanged(name);
         }
 

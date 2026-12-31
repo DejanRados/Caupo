@@ -6,7 +6,6 @@ using Caupo.Fiscal.Croatia.Helpers;
 using Caupo.Fiscal.Croatia.Models;
 using Caupo.Fiscal.Federation;
 using Caupo.Fiscal.Federation.Models;
-using Caupo.Fiscal.RepublikaSrpska.Helpers;
 using Caupo.Fiscal.RS;
 using Caupo.Fiscal.RS.Models;
 using Caupo.Fiscal.Serbia;
@@ -481,6 +480,9 @@ namespace Caupo.ViewModels
             CroatiaFiscalSettings settings = CroatiaFiscalSettings.FromProperties();
             var taxCalculator = new CroatiaTaxCalculator(settings);
 
+            bool isVatRegistered = settings.IsVatRegistered;
+            decimal pnpRate = SelectedReceipt.PorezNaPotrosnjuStopa ?? 0m;
+
             IReadOnlyList<CroatiaTaxSummary> taxes;
 
             if (isStorno)
@@ -498,9 +500,8 @@ namespace Caupo.ViewModels
                     Proizvod = x.Proizvod
                 }).ToList();
 
-                decimal pnpRate = SelectedReceipt.PorezNaPotrosnjuStopa ?? 0m;
-
-                IReadOnlyList<CroatiaTaxSummary> positiveTaxes = await taxCalculator.CalculateAsync(positiveItems, pnpRate);
+                IReadOnlyList<CroatiaTaxSummary> positiveTaxes =
+                    await taxCalculator.CalculateAsync(positiveItems, pnpRate, isVatRegistered);
 
                 taxes = positiveTaxes.Select(x => new CroatiaTaxSummary
                 {
@@ -512,8 +513,8 @@ namespace Caupo.ViewModels
             }
             else
             {
-                decimal pnpRate = SelectedReceipt.PorezNaPotrosnjuStopa ?? 0m;
-                taxes = await taxCalculator.CalculateAsync(StavkeRacuna.ToList(), pnpRate);
+                taxes = await taxCalculator.CalculateAsync(
+                    StavkeRacuna.ToList(), pnpRate, isVatRegistered);
             }
 
             var builtInvoice = new CroatiaBuiltInvoice
@@ -547,7 +548,8 @@ namespace Caupo.ViewModels
                 if (original == null)
                     return FiscalResult.Failed($"Nije pronađen originalni račun za storno {SelectedReceipt.BrojRacunaHr}.");
 
-                string originalReceiptNumber = original.BrojRacunaHr ?? original.BrojFiskalnogRacuna ?? original.BrojRacuna.ToString();
+                string originalReceiptNumber = original.BrojRacunaHr ??
+                    original.BrojFiskalnogRacuna ?? original.BrojRacuna.ToString();
 
                 printed = await printer.PrintStornoAsync(request, builtInvoice, fiscalization, originalReceiptNumber);
 
@@ -708,19 +710,8 @@ namespace Caupo.ViewModels
 
                 var poreskaStopa = poreskeStope.FirstOrDefault(x => x.IdStope == item.PoreskaStopa);
 
-                if (poreskaStopa == null)
-                    return FiscalResult.Failed($"Poreska stopa za artikal '{item.Naziv ?? item.Name}' nije pronađena.");
-
-                string taxLabel;
-
-                try
-                {
-                    taxLabel = RsTaxMapper.ToFiscalLabel(item.PoreskaStopa);
-                }
-                catch (Exception ex)
-                {
-                    return FiscalResult.Failed($"Neispravna poreska stopa za artikal '{item.Naziv ?? item.Name}': {ex.Message}");
-                }
+                if (poreskaStopa == null || string.IsNullOrWhiteSpace(poreskaStopa.Oznaka))
+                    return FiscalResult.Failed($"Poreska stopa za artikal '{item.Naziv ?? item.Name}' nije ispravno definisana.");
 
                 decimal quantity = item.Quantity ?? 0m;
                 decimal unitPrice = item.UnitPrice ?? 0m;
@@ -732,7 +723,7 @@ namespace Caupo.ViewModels
                     UnitPrice = unitPrice,
                     TotalAmount = Math.Round(quantity * unitPrice, 2, MidpointRounding.AwayFromZero),
                     TaxRateId = item.PoreskaStopa,
-                    TaxLabel = taxLabel,
+                    TaxLabel = poreskaStopa.Oznaka.Trim(),
                     TaxName = poreskaStopa.Opis ?? string.Empty,
                     TaxRate = poreskaStopa.Postotak ?? 0m
                 });
@@ -759,8 +750,7 @@ namespace Caupo.ViewModels
             if (!printed)
                 return FiscalResult.Failed("Ponovna štampa fiskalnog računa Republike Srpske nije uspjela.");
 
-            Debug.WriteLine(
-                $"[RS REPRINT] Račun {SelectedReceipt.BrojRacuna}, PFR={SelectedReceipt.BrojFiskalnogRacuna} uspješno ponovo isprintan.");
+            Debug.WriteLine($"[RS REPRINT] Račun {SelectedReceipt.BrojRacuna}, PFR={SelectedReceipt.BrojFiskalnogRacuna} uspješno ponovo isprintan.");
 
             return new FiscalResult
             {
@@ -816,19 +806,8 @@ namespace Caupo.ViewModels
 
                 var poreskaStopa = poreskeStope.FirstOrDefault(x => x.IdStope == item.PoreskaStopa);
 
-                if (poreskaStopa == null)
-                    return FiscalResult.Failed($"Poreska stopa za artikal '{item.Naziv ?? item.Name}' nije pronađena.");
-
-                string taxLabel;
-
-                try
-                {
-                    taxLabel = RsTaxMapper.ToFiscalLabel(item.PoreskaStopa);
-                }
-                catch (Exception ex)
-                {
-                    return FiscalResult.Failed($"Neispravna poreska stopa za artikal '{item.Naziv ?? item.Name}': {ex.Message}");
-                }
+                if (poreskaStopa == null || string.IsNullOrWhiteSpace(poreskaStopa.Oznaka))
+                    return FiscalResult.Failed($"Poreska stopa za artikal '{item.Naziv ?? item.Name}' nije ispravno definisana.");
 
                 decimal quantity = item.Quantity ?? 0m;
                 decimal unitPrice = item.UnitPrice ?? 0m;
@@ -840,7 +819,7 @@ namespace Caupo.ViewModels
                     UnitPrice = unitPrice,
                     TotalAmount = Math.Round(quantity * unitPrice, 2, MidpointRounding.AwayFromZero),
                     TaxRateId = item.PoreskaStopa,
-                    TaxLabel = taxLabel,
+                    TaxLabel = poreskaStopa.Oznaka.Trim(),
                     TaxName = poreskaStopa.Opis ?? string.Empty,
                     TaxRate = poreskaStopa.Postotak ?? 0m
                 });

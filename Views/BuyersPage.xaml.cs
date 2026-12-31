@@ -5,11 +5,8 @@ using Caupo.ViewModels;
 using ClosedXML.Excel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Win32;
-using System.ComponentModel;
-using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
@@ -22,7 +19,17 @@ namespace Caupo.Views
         private readonly BuyersViewModel _viewModel;
         private bool _initialized;
 
-        private static bool IsSerbia => string.Equals(Settings.Default.Country, "Srbija", StringComparison.OrdinalIgnoreCase);
+        private static bool IsSerbia => Settings.Default.Country == "Srbija";
+        private static bool IsCroatia => Settings.Default.Country == "Hrvatska";
+
+        private static string TaxIdLabel => Settings.Default.Country switch
+        {
+            "Srbija" => "PIB",
+            "Hrvatska" => "OIB",
+            _ => "JIB"
+        };
+
+        private static string PdvLabel => IsCroatia ? "PDV ID" : "PDV broj";
 
         public BuyersPage()
         {
@@ -41,15 +48,24 @@ namespace Caupo.Views
 
         private async void UserControl_Loaded(object sender, RoutedEventArgs e)
         {
-            TaxIdDetailLabel.Text = IsSerbia ? "PIB" : "JIB";
-            TaxIdColumn.Header = IsSerbia ? "PIB" : "JIB";
+            TaxIdDetailLabel.Text = TaxIdLabel;
+            TaxIdColumn.Header = TaxIdLabel;
+
+            PdvNumberColumn.Header = PdvLabel;
+            PdvNumberDetailLabel.Text = PdvLabel;
+
+            PdvNumberColumn.Visibility = IsSerbia ? Visibility.Collapsed : Visibility.Visible;
+            PdvNumberDetail.Visibility = IsSerbia ? Visibility.Collapsed : Visibility.Visible;
+
+            JbkjsColumn.Visibility = IsSerbia ? Visibility.Visible : Visibility.Collapsed;
             JbkjsDetails.Visibility = IsSerbia ? Visibility.Visible : Visibility.Collapsed;
 
             if (_initialized)
                 return;
 
-            await _viewModel.InitializeAsync();
             _initialized = true;
+
+            await _viewModel.InitializeAsync();
         }
 
         // ============================================================
@@ -61,25 +77,25 @@ namespace Caupo.Views
             if (e.Suggestion.Item is not TblKupci buyer)
                 return;
 
-            _viewModel.SelectedBuyer = buyer;
-
             BuyerSearchBar.SearchText = string.Empty;
             _viewModel.SearchText = string.Empty;
+
+            _viewModel.SelectedBuyer = buyer;
 
             if (ListaKupaca.Items.Contains(buyer))
                 ListaKupaca.ScrollIntoView(buyer);
         }
 
         // ============================================================
-        // ODABIR KUPCA IZ DATAGRIDA
+        // ODABIR KUPCA
         // ============================================================
 
         private void ListaKupaca_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (ListaKupaca.SelectedItem is TblKupci selectedBuyer)
+            if (ListaKupaca.SelectedItem is TblKupci buyer)
             {
-                _viewModel.SelectedBuyer = selectedBuyer;
-                ListaKupaca.ScrollIntoView(selectedBuyer);
+                _viewModel.SelectedBuyer = buyer;
+                ListaKupaca.ScrollIntoView(buyer);
             }
         }
 
@@ -89,10 +105,10 @@ namespace Caupo.Views
 
         private void ListaRacuna_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (ListaRacuna.SelectedItem is TblRacuni selectedReceipt)
+            if (ListaRacuna.SelectedItem is TblRacuni receipt)
             {
-                _viewModel.SelectedReceipt = selectedReceipt;
-                ListaRacuna.ScrollIntoView(selectedReceipt);
+                _viewModel.SelectedReceipt = receipt;
+                ListaRacuna.ScrollIntoView(receipt);
             }
         }
 
@@ -102,34 +118,31 @@ namespace Caupo.Views
 
         private bool? ShowDeletePopup(string buyerName)
         {
-            var parentWindow = Window.GetWindow(this);
-
-            if (parentWindow != null)
-                parentWindow.Effect = new BlurEffect { Radius = 5 };
+            MainContent.Effect = new BlurEffect { Radius = 8 };
 
             try
             {
-                var myMessageBox = new YesNoPopup
+                var popup = new YesNoPopup
                 {
-                    WindowStartupLocation = WindowStartupLocation.CenterScreen
+                    Owner = Window.GetWindow(this),
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner
                 };
 
-                myMessageBox.MessageTitle.Text = "POTVRDA BRISANJA";
-                myMessageBox.MessageText.Text = $"Da li ste sigurni da želite obrisati kupca:\n{buyerName}?";
+                popup.MessageTitle.Text = "POTVRDA BRISANJA";
+                popup.MessageText.Text = $"Da li ste sigurni da želite obrisati kupca:\n{buyerName}?";
 
-                myMessageBox.ShowDialog();
+                popup.ShowDialog();
 
-                return myMessageBox.Kliknuo == "Da";
+                return popup.Kliknuo == "Da";
             }
             finally
             {
-                if (parentWindow != null)
-                    parentWindow.Effect = null;
+                MainContent.Effect = null;
             }
         }
 
         // ============================================================
-        // DODAVANJE / IZMJENA KUPCA
+        // DODAVANJE I IZMJENA KUPCA
         // ============================================================
 
         private TblKupci? OpenBuyerPopup(TblKupci? buyer)
@@ -142,14 +155,9 @@ namespace Caupo.Views
                 Owner = Window.GetWindow(this)
             };
 
-            var parentWindow = Window.GetWindow(this);
-
-            if (parentWindow != null)
-                parentWindow.Effect = new BlurEffect { Radius = 5 };
-
             TblKupci? resultBuyer = null;
 
-            vm.CloseRequested += (s, result) =>
+            vm.CloseRequested += (_, result) =>
             {
                 if (result)
                     resultBuyer = vm.Model;
@@ -157,35 +165,21 @@ namespace Caupo.Views
                 popup.Close();
             };
 
+            MainContent.Effect = new BlurEffect { Radius = 8 };
+
             try
             {
                 popup.ShowDialog();
+                return resultBuyer;
             }
             finally
             {
-                if (parentWindow != null)
-                    parentWindow.Effect = null;
+                MainContent.Effect = null;
             }
-
-            return resultBuyer;
         }
 
         // ============================================================
-        // ZATVARANJE STRANICE
-        // ============================================================
-
-        private void CloseButton_Click(object sender, RoutedEventArgs e)
-        {
-            var page = new HomePage
-            {
-                DataContext = new HomeViewModel()
-            };
-
-            PageNavigator.NavigateWithFade(page);
-        }
-
-        // ============================================================
-        // EXCEL - KUPCI
+        // EXCEL - IZVOZ KUPACA
         // ============================================================
 
         private void BtnExport_Click(object sender, RoutedEventArgs e)
@@ -203,6 +197,7 @@ namespace Caupo.Views
             try
             {
                 SaveExcelFile(dialog.FileName);
+
                 ShowMessage("IZVOZ U EXCEL", "Izvoz kupaca je uspješno završen.");
             }
             catch (Exception ex)
@@ -214,22 +209,24 @@ namespace Caupo.Views
         private void SaveExcelFile(string filePath)
         {
             using var workbook = new XLWorkbook();
+
             var sheet = workbook.Worksheets.Add("Kupci");
 
-            bool isSerbia = IsSerbia;
-
-            string[] headers = isSerbia
-                ? new[] { "ID", "Kupac", "Adresa", "Mjesto", "PIB", "PDV", "JBKJS" }
-                : new[] { "ID", "Kupac", "Adresa", "Mjesto", "JIB", "PDV" };
+            string[] headers =
+            {
+                "ID",
+                "Kupac",
+                "Adresa",
+                "Mjesto",
+                TaxIdLabel,
+                IsSerbia ? "JBKJS" : PdvLabel
+            };
 
             for (int column = 0; column < headers.Length; column++)
                 sheet.Cell(1, column + 1).Value = headers[column];
 
             sheet.Column(5).Style.NumberFormat.Format = "@";
             sheet.Column(6).Style.NumberFormat.Format = "@";
-
-            if (isSerbia)
-                sheet.Column(7).Style.NumberFormat.Format = "@";
 
             int row = 2;
 
@@ -240,18 +237,23 @@ namespace Caupo.Views
                 sheet.Cell(row, 3).Value = buyer.Adresa ?? string.Empty;
                 sheet.Cell(row, 4).Value = buyer.Mjesto ?? string.Empty;
                 sheet.Cell(row, 5).Value = buyer.JIB ?? string.Empty;
-                sheet.Cell(row, 6).Value = buyer.PDV ?? string.Empty;
 
-                if (isSerbia)
-                    sheet.Cell(row, 7).Value = buyer.JBKJS ?? string.Empty;
+                sheet.Cell(row, 6).Value = IsSerbia
+                    ? buyer.JBKJS ?? string.Empty
+                    : buyer.PDV ?? string.Empty;
 
                 row++;
             }
 
             sheet.Row(1).Style.Font.Bold = true;
             sheet.Columns().AdjustToContents();
+
             workbook.SaveAs(filePath);
         }
+
+        // ============================================================
+        // EXCEL - UVOZ KUPACA
+        // ============================================================
 
         private async void BtnImport_Click(object sender, RoutedEventArgs e)
         {
@@ -266,7 +268,9 @@ namespace Caupo.Views
             try
             {
                 int count = await ImportExcelToSQLiteAsync(dialog.FileName);
+
                 await _viewModel.LoadBuyersAsync();
+
                 ShowMessage("UVOZ EXCEL", $"Uvezeno kupaca: {count}.");
             }
             catch (Exception ex)
@@ -278,56 +282,72 @@ namespace Caupo.Views
         public async Task<int> ImportExcelToSQLiteAsync(string excelFilePath)
         {
             using var workbook = new XLWorkbook(excelFilePath);
+
             var sheet = workbook.Worksheets.First();
 
-            bool importJbkjs = IsSerbia &&
-                string.Equals(sheet.Cell(1, 7).GetString().Trim(), "JBKJS", StringComparison.OrdinalIgnoreCase);
+            int jbkjsColumn = 0;
 
-            var rows = sheet.RowsUsed().Skip(1).ToList();
-            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (IsSerbia)
+            {
+                if (string.Equals(sheet.Cell(1, 6).GetString().Trim(), "JBKJS", StringComparison.OrdinalIgnoreCase))
+                    jbkjsColumn = 6;
+                else if (string.Equals(sheet.Cell(1, 7).GetString().Trim(), "JBKJS", StringComparison.OrdinalIgnoreCase))
+                    jbkjsColumn = 7;
+            }
 
             using var db = new AppDbContext();
 
-            foreach (var name in await db.Kupci.Select(x => x.Kupac).ToListAsync())
-            {
-                if (!string.IsNullOrWhiteSpace(name))
-                    names.Add(name.Trim());
-            }
+            var existingBuyers = await db.Kupci.AsNoTracking().ToListAsync();
+
+            var identifiers = existingBuyers
+                .Where(x => !BuyerPopupViewModel.IsCitizen(x.Kupac))
+                .Select(BuyersViewModel.GetBuyerFiscalId)
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .ToHashSet(StringComparer.Ordinal);
 
             var newBuyers = new List<TblKupci>();
 
-            foreach (var row in rows)
+            foreach (var row in sheet.RowsUsed().Skip(1))
             {
                 string name = row.Cell(2).GetString().Trim();
+                string address = row.Cell(3).GetString().Trim();
+                string city = row.Cell(4).GetString().Trim();
+                string jib = row.Cell(5).GetString().Trim();
+                string pdv = IsSerbia ? string.Empty : row.Cell(6).GetString().Trim();
+                string jbkjs = jbkjsColumn > 0 ? row.Cell(jbkjsColumn).GetString().Trim() : string.Empty;
 
-                if (string.IsNullOrWhiteSpace(name) || !names.Add(name))
+                if (name.Length == 0 && address.Length == 0 && city.Length == 0 &&
+                    jib.Length == 0 && pdv.Length == 0 && jbkjs.Length == 0)
                     continue;
 
-                string jib = row.Cell(5).GetString().Trim();
-                string? jbkjs = importJbkjs ? row.Cell(7).GetString().Trim() : null;
+                // Sistemski kupac već postoji u Caupu.
+                if (BuyerPopupViewModel.IsCitizen(name))
+                    continue;
 
-                if (!string.IsNullOrWhiteSpace(jbkjs))
-                {
-                    if (jbkjs.Length != 5 || !jbkjs.All(c => c >= '0' && c <= '9'))
-                        throw new InvalidOperationException($"Kupac '{name}', Excel red {row.RowNumber()}: JBKJS mora sadržavati tačno pet cifara.");
-
-                    string pib = jib.StartsWith("10:", StringComparison.Ordinal) ? jib[3..] : jib;
-
-                    if (pib.Length != 9 || !pib.All(c => c >= '0' && c <= '9'))
-                        throw new InvalidOperationException($"Kupac '{name}', Excel red {row.RowNumber()}: za JBKJS je potreban devetocifreni PIB.");
-
-                    jib = pib;
-                }
-
-                newBuyers.Add(new TblKupci
+                var buyer = new TblKupci
                 {
                     Kupac = name,
-                    Adresa = row.Cell(3).GetString().Trim(),
-                    Mjesto = row.Cell(4).GetString().Trim(),
+                    Adresa = address,
+                    Mjesto = city,
                     JIB = jib,
-                    PDV = row.Cell(6).GetString().Trim(),
-                    JBKJS = string.IsNullOrWhiteSpace(jbkjs) ? null : jbkjs
-                });
+                    PDV = pdv,
+                    JBKJS = jbkjs
+                };
+
+                string? error = BuyerPopupViewModel.Validate(buyer);
+
+                if (error != null)
+                {
+                    throw new InvalidOperationException(
+                        $"Excel red {row.RowNumber()} - {name}\n\n{error}");
+                }
+
+                string fiscalId = BuyersViewModel.GetBuyerFiscalId(buyer);
+
+                if (!identifiers.Add(fiscalId))
+                    continue;
+
+                newBuyers.Add(buyer);
             }
 
             if (newBuyers.Count > 0)
@@ -339,23 +359,11 @@ namespace Caupo.Views
             return newBuyers.Count;
         }
 
-        private static void ShowMessage(string title, string message)
-        {
-            var popup = new MyMessageBox
-            {
-                WindowStartupLocation = WindowStartupLocation.CenterScreen
-            };
-
-            popup.MessageTitle.Text = title;
-            popup.MessageText.Text = message;
-            popup.ShowDialog();
-        }
-
         // ============================================================
         // LOGO FIRME
         // ============================================================
 
-        private ImageSource LoadLogoImage()
+        private ImageSource? LoadLogoImage()
         {
             try
             {
@@ -379,29 +387,58 @@ namespace Caupo.Views
 
         private void BtnFaktura_Click(object sender, RoutedEventArgs e)
         {
-            if (_viewModel.SelectedReceipt == null ||
-                _viewModel.SelectedBuyer == null ||
-                _viewModel.Firma == null)
-            {
-                return;
-            }
+            var receipt = _viewModel.SelectedReceipt;
+            var buyer = _viewModel.SelectedBuyer;
+            var firma = _viewModel.Firma;
 
-            ImageSource logo = LoadLogoImage();
+            if (receipt == null || buyer == null || firma == null)
+                return;
 
             _viewModel.PrintFaktura(
                 _viewModel.ReceiptItems,
-                _viewModel.Firma.NazivFirme,
-                _viewModel.Firma.Adresa,
-                _viewModel.Firma.Grad,
-                _viewModel.Firma.JIB,
-                _viewModel.Firma.PDV,
-                _viewModel.Firma.ZiroRacun,
-                _viewModel.SelectedBuyer,
-                _viewModel.SelectedReceipt.BrojRacuna.ToString(),
-                _viewModel.SelectedReceipt.BrojFiskalnogRacuna.ToString(),
+                firma.NazivFirme ?? string.Empty,
+                firma.Adresa ?? string.Empty,
+                firma.Grad ?? string.Empty,
+                firma.JIB ?? string.Empty,
+                firma.PDV ?? string.Empty,
+                firma.ZiroRacun ?? string.Empty,
+                buyer,
+                receipt.BrojRacuna.ToString(),
+                receipt.BrojFiskalnogRacuna ?? string.Empty,
                 DateTime.Now,
-                _viewModel.SelectedReceipt.NacinPlacanjaName,
-                logo);
+                receipt.NacinPlacanjaName ?? string.Empty,
+                LoadLogoImage());
+        }
+
+        // ============================================================
+        // PORUKE
+        // ============================================================
+
+        private static void ShowMessage(string title, string message)
+        {
+            var popup = new MyMessageBox
+            {
+                WindowStartupLocation = WindowStartupLocation.CenterScreen
+            };
+
+            popup.MessageTitle.Text = title;
+            popup.MessageText.Text = message;
+
+            popup.ShowDialog();
+        }
+
+        // ============================================================
+        // ZATVARANJE STRANICE
+        // ============================================================
+
+        private void CloseButton_Click(object sender, RoutedEventArgs e)
+        {
+            var page = new HomePage
+            {
+                DataContext = new HomeViewModel()
+            };
+
+            PageNavigator.NavigateWithFade(page);
         }
     }
 }

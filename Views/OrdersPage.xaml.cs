@@ -93,11 +93,14 @@ namespace Caupo.Views
 
         private void SetLayoutEditMode(bool enabled)
         {
+            bool canEdit = CashRegisterConfigurationService.IsMainCashRegister;
+
+            enabled = enabled && canEdit;
             _isLayoutEditMode = enabled;
 
-            EditLayoutButton.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
+            EditLayoutButton.Visibility = canEdit && !enabled ? Visibility.Visible : Visibility.Collapsed;
             LayoutEditPanel.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
-            //TabAdd.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+            TabAdd.Visibility = canEdit ? Visibility.Visible : Visibility.Collapsed;
 
             if (!enabled)
             {
@@ -754,7 +757,7 @@ namespace Caupo.Views
                 await using var db = new AppDbContext();
 
                 var waiters = await db.Radnici
-                    .Where(x => x.IdRadnika != Globals.ulogovaniKorisnik.IdRadnika)
+                    .Where(x => x.Aktivan && x.IdRadnika != Globals.ulogovaniKorisnik.IdRadnika)
                     .OrderBy(x => x.Radnik)
                     .ToListAsync();
 
@@ -936,7 +939,8 @@ namespace Caupo.Views
 
                 await using var db = new AppDbContext();
 
-                bool valid = await db.Radnici.AnyAsync(x => x.IdRadnika == waiterId && x.Lozinka == pin);
+                bool valid = await db.Radnici.AnyAsync(x =>
+                    x.Aktivan && x.IdRadnika == waiterId && x.Lozinka == pin);
 
                 if (valid)
                     return pin;
@@ -1106,6 +1110,8 @@ namespace Caupo.Views
             }
         }
 
+
+
         private async Task<string?> AuthenticateTargetWaiterAsync(string targetWaiterId, string? targetWaiterName)
         {
             if (!int.TryParse(targetWaiterId, out int idRadnika))
@@ -1141,7 +1147,8 @@ namespace Caupo.Views
 
                 await using var db = new AppDbContext();
 
-                bool valid = await db.Radnici.AnyAsync(x => x.IdRadnika == idRadnika && x.Lozinka == pin);
+                bool valid = await db.Radnici.AnyAsync(x =>
+                    x.Aktivan && x.IdRadnika == idRadnika && x.Lozinka == pin);
 
                 if (valid)
                     return pin;
@@ -1165,6 +1172,8 @@ namespace Caupo.Views
 
             return null;
         }
+
+
 
         private void CancelMergeTableSelection()
         {
@@ -1610,6 +1619,9 @@ namespace Caupo.Views
 
         private void SaveButton_Click(object sender, RoutedEventArgs e)
         {
+            if (!CashRegisterConfigurationService.IsMainCashRegister)
+                return;
+
             MainContent.Effect = new BlurEffect { Radius = 8 };
 
             try
@@ -1697,27 +1709,8 @@ namespace Caupo.Views
                 var layout = OrdersService.LoadLayout();
 
                 if (layout == null)
-                {
-                    LoadedSalaConfig = new List<CanvasTabInfo>
-            {
-                new CanvasTabInfo
-                {
-                    TabHeader = "Sala 1",
-                    Name = $"sala_{Guid.NewGuid():N}",
-                    Buttons = new List<ButtonInfo>()
-                }
-            };
-
-                    string defaultJson = JsonSerializer.Serialize(LoadedSalaConfig,
-                        new JsonSerializerOptions { WriteIndented = true });
-
-                    File.WriteAllText(OrdersService.LayoutPath, defaultJson);
-
-                    _ = MobileUpdatesService.NotifyLayoutChangedAsync();
-
-                    Debug.WriteLine("[ORDERS] Kreiran podrazumijevani raspored stolova.");
-                    return;
-                }
+                    throw new InvalidDataException(
+                        "Zajednički raspored stolova nije pronađen. Otvorite stranicu Narudžbe na glavnoj kasi.");
 
                 LoadedSalaConfig = layout;
 
@@ -1731,7 +1724,9 @@ namespace Caupo.Views
                         continue;
 
                     foreach (var btn in sala.Buttons)
+                    {
                         Debug.WriteLine($"[ORDERS] Sto: {btn.Text}, ID: {btn.ID}, X: {btn.X}, Y: {btn.Y}, Width: {btn.Width}, Height: {btn.Height}");
+                    }
                 }
             }
             catch (JsonException ex)
@@ -1993,16 +1988,18 @@ namespace Caupo.Views
         {
             try
             {
-                if (!isInitialized)
+                if (!isInitialized || CashRegisterConfigurationService.IsSecondaryCashRegister)
                 {
+                    isInitialized = false;
+
+                    SetLayoutEditMode(false);
+
                     LoadLayoutJson();
                     CreateTabsFromJson();
                     CreateTablesFromJson();
 
                     _hasUnsavedChanges = false;
                     isInitialized = true;
-
-                    SetLayoutEditMode(false);
                 }
 
                 MobileUpdatesService.LocalOrdersChanged -= LocalOrdersChanged;

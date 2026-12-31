@@ -1,8 +1,9 @@
+using Caupo.Data;
 using Caupo.Fiscal.Common;
-using Caupo.Fiscal.RepublikaSrpska.Helpers;
 using Caupo.Fiscal.RS.Helpers;
 using Caupo.Fiscal.RS.Models;
 using Caupo.Models;
+using Microsoft.EntityFrameworkCore;
 using System.Globalization;
 
 namespace Caupo.Fiscal.RS
@@ -20,6 +21,12 @@ namespace Caupo.Fiscal.RS
         {
             if (request.Items == null || request.Items.Count == 0)
                 throw new FiscalException("Račun nema stavki.");
+
+            using var db = new AppDbContext();
+
+            var poreskeStope = db.PoreskeStope
+                .AsNoTracking()
+                .ToDictionary(x => x.IdStope, x => x.Oznaka);
 
             int slipWidth = _settings.PaperWidth == "57" ? 386 : 576;
             int normalFont = _settings.PaperWidth == "57" ? 23 : 25;
@@ -67,13 +74,18 @@ namespace Caupo.Fiscal.RS
                 if (price < 0m)
                     throw new FiscalException($"Neispravna cijena za '{item.Naziv}'.");
 
+                if (item.PoreskaStopa is not int idStope ||
+                    !poreskeStope.TryGetValue(idStope, out var oznaka) ||
+                    string.IsNullOrWhiteSpace(oznaka))
+                    throw new FiscalException($"Poreska stopa za artikal '{item.Naziv}' nije ispravno definisana.");
+
                 invoice.Items.Add(new RsInvoiceItem
                 {
                     Name = item.Naziv ?? string.Empty,
                     Quantity = quantity,
                     UnitPrice = price,
                     TotalAmount = RacunStavka.CalculateTotalAmount(quantity, price),
-                    Labels = new List<string> { RsTaxMapper.ToFiscalLabel(item.PoreskaStopa) },
+                    Labels = new List<string> { oznaka.Trim() },
                     Note = item.Note
                 });
             }

@@ -19,13 +19,6 @@ namespace Caupo.Helpers
             _ => "JIB"
         };
 
-        private static string Valuta => Settings.Default.Country switch
-        {
-            "Srbija" => "RSD",
-            "Hrvatska" => "EUR",
-            _ => "KM"
-        };
-
         // ULAZ PIĆA
 
         public static void Print(IEnumerable<TblUlazStavke> stavke,
@@ -167,7 +160,7 @@ namespace Caupo.Helpers
             AddHeaderLine(dokument, "Datum prijema robe", datumPrijema.ToString("dd.MM.yyyy."));
             AddHeaderLine(dokument, "Broj fakture", brojFakture);
             AddHeaderLine(dokument, "Datum fakture", datumFakture.Value.ToString("dd.MM.yyyy."));
-            AddHeaderLine(dokument, "Valuta", Valuta);
+            AddHeaderLine(dokument, "Valuta", Globals.Valuta);
 
             doc.Blocks.Add(dokument);
 
@@ -237,7 +230,7 @@ namespace Caupo.Helpers
                 Background = new SolidColorBrush(Color.FromRgb(235, 235, 235))
             };
 
-            var ukupnoLabel = CreateCell("UKUPNO (" + Valuta + ")", TextAlignment.Right);
+            var ukupnoLabel = CreateCell($"UKUPNO ({Globals.Valuta})", TextAlignment.Right);
             ukupnoLabel.ColumnSpan = 6;
 
             ukupnoRed.Cells.Add(ukupnoLabel);
@@ -326,8 +319,7 @@ namespace Caupo.Helpers
                 paragraph.Inlines.Add(new LineBreak());
             }
 
-            paragraph.Inlines.Add(new Run(
-                $"{OznakaIdentifikacije}: {identifikacija}"));
+            paragraph.Inlines.Add(new Run($"{OznakaIdentifikacije}: {identifikacija}"));
 
             if (!string.IsNullOrWhiteSpace(pdv))
             {

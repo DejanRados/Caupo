@@ -37,9 +37,13 @@ namespace Caupo.Views
             Loaded += KitchenDisplay_Loaded;
         }
 
-        // Samo infrastruktura prozora; poslovne akcije su ICommand u ViewModelu.
+        // Aktivira sinhronizaciju narudžbi i provjerava kuhinjsku tastaturu.
+
         private void KitchenDisplay_Loaded(object sender, RoutedEventArgs e)
         {
+            if (DataContext is KitchenDisplayViewModel vm)
+                vm.IsKitchenDisplayOpen = true;
+
             if (!string.IsNullOrWhiteSpace(Properties.Settings.Default.KitchenKeyboardId))
                 return;
 
@@ -63,6 +67,7 @@ namespace Caupo.Views
         }
 
         // Raw Input prevodi tipke u iste komande koje koriste miš i touch.
+
         private void KeyboardService_CommandReceived(object? sender, KitchenKeyCommand key)
         {
             if (!Dispatcher.CheckAccess())
@@ -105,6 +110,7 @@ namespace Caupo.Views
         }
 
         // F6/F7: kratak pritisak pomjera sadržaj, držanje omogućava kontinuirano skrolanje.
+
         private void KeyboardService_ScrollKeyChanged(int direction, bool pressed)
         {
             if (!Dispatcher.CheckAccess())
@@ -143,6 +149,7 @@ namespace Caupo.Views
         }
 
         // Skrolanje je sinhronizovano s WPF iscrtavanjem.
+
         private void ScrollRendering(object? sender, EventArgs e)
         {
             if (_scrollDirection == 0 || e is not RenderingEventArgs args)
@@ -177,6 +184,7 @@ namespace Caupo.Views
         }
 
         // VM bira narudžbu, a View je po potrebi dovodi u vidljivi dio.
+
         private void ScrollToSelectedOrder()
         {
             if (DataContext is not KitchenDisplayViewModel vm)
@@ -213,15 +221,13 @@ namespace Caupo.Views
             }
         }
 
-        private static Border? FindOrderCard(
-            DependencyObject root,
-            KitchenDisplayViewModel.DisplayOrder order)
+        private static Border? FindOrderCard(DependencyObject root, KitchenDisplayViewModel.DisplayOrder order)
         {
             for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
             {
                 var child = VisualTreeHelper.GetChild(root, i);
 
-                if (child is Border border &&  ReferenceEquals(border.DataContext, order))
+                if (child is Border border && ReferenceEquals(border.DataContext, order))
                 {
                     return border;
                 }
@@ -235,8 +241,7 @@ namespace Caupo.Views
             return null;
         }
 
-        private static T? FindAncestor<T>(DependencyObject element)
-            where T : DependencyObject
+        private static T? FindAncestor<T>(DependencyObject element) where T : DependencyObject
         {
             for (var parent = VisualTreeHelper.GetParent(element);
                  parent != null;
@@ -251,6 +256,9 @@ namespace Caupo.Views
 
         private void KitchenDisplay_Closed(object? sender, EventArgs e)
         {
+            if (DataContext is KitchenDisplayViewModel vm)
+                vm.IsKitchenDisplayOpen = false;
+
             _scrollDirection = 0;
             StopScrollRendering();
 

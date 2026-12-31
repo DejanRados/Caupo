@@ -1289,22 +1289,27 @@ namespace Caupo.Data
             protected void OnPropertyChanged(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
         }
 
-        [Table ("tblRadnici")]
+
+        [Table("tblRadnici")]
         public class TblRadnici
         {
             [Key]
-            [DatabaseGenerated (DatabaseGeneratedOption.Identity)]
+            [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
             public int IdRadnika { get; set; }
             public string? Radnik { get; set; }
+            public string? Lozinka { get; set; }
+            public string? Dozvole { get; set; }
+            public string? IB { get; set; }
+            public bool Aktivan { get; set; } = true;
+
             public override string ToString()
             {
                 return Radnik ?? string.Empty;
             }
-            public string? Lozinka { get; set; }
-            public string? Dozvole { get; set; }
-            public string? IB { get; set; }
-
         }
+
+
+
 
         [Table ("tblReklamiraniRacuni")]
         public class TblReklamiraniRacun

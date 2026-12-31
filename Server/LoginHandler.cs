@@ -32,7 +32,7 @@ namespace Caupo.Server
             await using var db = new AppDbContext();
 
             var radnik = await db.Radnici.AsNoTracking()
-                .Where(r => r.Lozinka == request.Pin)
+                .Where(r => r.Aktivan && r.Lozinka == request.Pin)
                 .Select(r => new { r.IdRadnika, r.Radnik, r.Dozvole })
                 .FirstOrDefaultAsync(cancellationToken);
 
@@ -66,7 +66,7 @@ namespace Caupo.Server
             await using var db = new AppDbContext();
 
             var radnik = await db.Radnici.AsNoTracking()
-                .Where(r => r.IdRadnika == idRadnika)
+                .Where(r => r.Aktivan && r.IdRadnika == idRadnika)
                 .Select(r => new { r.IdRadnika, r.Radnik, r.Dozvole })
                 .FirstOrDefaultAsync(cancellationToken);
 
@@ -82,7 +82,27 @@ namespace Caupo.Server
         {
             idRadnika = 0;
 
-            return token?.Length == 64 && _sessions.TryGetValue($"session:{token}", out idRadnika);
+            if (token?.Length != 64)
+                return false;
+
+            string key = $"session:{token}";
+
+            if (!_sessions.TryGetValue<int>(key, out int workerId))
+                return false;
+
+            using var db = new AppDbContext();
+
+            bool aktivan = db.Radnici.AsNoTracking()
+                .Any(x => x.IdRadnika == workerId && x.Aktivan);
+
+            if (!aktivan)
+            {
+                _sessions.Remove(key);
+                return false;
+            }
+
+            idRadnika = workerId;
+            return true;
         }
 
         internal static string? GetToken(HttpContext context)

@@ -1,7 +1,8 @@
+using Caupo.Data;
 using Caupo.Fiscal.Common;
 using Caupo.Fiscal.Federation.Helpers;
 using Caupo.Fiscal.Federation.Models;
-using Caupo.Models;
+using Microsoft.EntityFrameworkCore;
 using TringArtikal = global::Tring.Fiscal.Driver.Artikal;
 using TringKupac = global::Tring.Fiscal.Driver.Kupac;
 using TringRacun = global::Tring.Fiscal.Driver.Racun;
@@ -18,6 +19,12 @@ namespace Caupo.Fiscal.Federation
 
             if (request.Items == null || request.Items.Count == 0)
                 throw new FiscalException("Račun nema stavki.");
+
+            using var db = new AppDbContext();
+
+            var poreskeStope = db.PoreskeStope
+                .AsNoTracking()
+                .ToDictionary(x => x.IdStope, x => x.Oznaka);
 
             var invoice = new TringRacun();
 
@@ -43,12 +50,16 @@ namespace Caupo.Fiscal.Federation
                 if (unitPrice < 0m)
                     throw new FiscalException($"Neispravna cijena za stavku '{item.Naziv}'.");
 
+                if (item.PoreskaStopa is not int idStope ||
+                    !poreskeStope.TryGetValue(idStope, out var oznaka))
+                    throw new FiscalException($"Poreska stopa za artikal '{item.Naziv}' nije pronađena.");
+
                 var article = new TringArtikal
                 {
                     Sifra = item.Sifra ?? string.Empty,
                     Naziv = item.Naziv ?? string.Empty,
                     JM = item.JedinicaMjereName,
-                    Stopa = FederationTaxMapper.ToTring(item.PoreskaStopa),
+                    Stopa = FederationTaxMapper.ToTring(oznaka),
                     Cijena = Convert.ToDouble(unitPrice)
                 };
 
@@ -66,12 +77,8 @@ namespace Caupo.Fiscal.Federation
 
             string cashier = request.Cashier.Name ?? string.Empty;
 
-            invoice.Napomena =
-                cashier +
-                Environment.NewLine +
-                "Int. broj računa: " +
-                localReceiptNumber +
-                Environment.NewLine +
+            invoice.Napomena = cashier + Environment.NewLine +
+                $"Int. broj računa: {localReceiptNumber}" + Environment.NewLine +
                 "Hvala na posjeti!";
 
             return new FederationBuiltInvoice
@@ -90,6 +97,12 @@ namespace Caupo.Fiscal.Federation
 
             if (request.Items == null || request.Items.Count == 0)
                 throw new FiscalException("Račun nema stavki.");
+
+            using var db = new AppDbContext();
+
+            var poreskeStope = db.PoreskeStope
+                .AsNoTracking()
+                .ToDictionary(x => x.IdStope, x => x.Oznaka);
 
             var invoice = new TringRacun();
 
@@ -117,12 +130,16 @@ namespace Caupo.Fiscal.Federation
                 if (unitPrice < 0m)
                     throw new FiscalException($"Neispravna cijena za stavku '{item.Naziv}'.");
 
+                if (item.PoreskaStopa is not int idStope ||
+                    !poreskeStope.TryGetValue(idStope, out var oznaka))
+                    throw new FiscalException($"Poreska stopa za artikal '{item.Naziv}' nije pronađena.");
+
                 var article = new TringArtikal
                 {
                     Sifra = item.Sifra ?? string.Empty,
                     Naziv = item.Naziv ?? string.Empty,
                     JM = item.JedinicaMjereName,
-                    Stopa = FederationTaxMapper.ToTring(item.PoreskaStopa),
+                    Stopa = FederationTaxMapper.ToTring(oznaka),
                     Cijena = Convert.ToDouble(unitPrice)
                 };
 
@@ -140,12 +157,8 @@ namespace Caupo.Fiscal.Federation
 
             string cashier = request.Cashier.Name ?? string.Empty;
 
-            invoice.Napomena =
-                cashier +
-                Environment.NewLine +
-                "Int. broj računa: " +
-                originalLocalReceiptNumber +
-                Environment.NewLine +
+            invoice.Napomena = cashier + Environment.NewLine +
+                $"Int. broj računa: {originalLocalReceiptNumber}" + Environment.NewLine +
                 "Hvala na posjeti!";
 
             return new FederationBuiltInvoice

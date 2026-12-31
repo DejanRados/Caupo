@@ -272,7 +272,7 @@ namespace Caupo.ViewModels
         {
             await LoadArticlesAsync();
             await LoadSuppliersAsync();
-            await LoadFirmaAsync();
+            LoadFirma();
         }
 
         public async Task InitializeAsync(int brojUlaza = 0)
@@ -296,11 +296,21 @@ namespace Caupo.ViewModels
             }
         }
 
-        public async Task LoadFirmaAsync()
+        private void LoadFirma()
         {
-            using var db = new AppDbContext();
-
-            Klijent = await db.Firma.AsNoTracking().FirstOrDefaultAsync() ?? new TblFirma();
+            Klijent = new TblFirma
+            {
+                NazivFirme = Settings.Default.Firma,
+                Adresa = Settings.Default.Adresa,
+                Grad = Settings.Default.Mjesto,
+                JIB = Settings.Default.JIB,
+                PDV = Settings.Default.PDV,
+                ZiroRacun = Settings.Default.ZR,
+                Telefon = Settings.Default.Telefon,
+                Email = Settings.Default.Email,
+                KontaktOsoba = Settings.Default.KontaktOsoba,
+                PostanskiBroj = Settings.Default.PostanskiBroj
+            };
 
             OnPropertyChanged(nameof(Klijent));
         }
@@ -669,6 +679,12 @@ namespace Caupo.ViewModels
 
             var edited = SelectedStockIn;
 
+            if (StockInItems.Count == 0)
+            {
+                OnErrorOccurred("Ulaz ne sadrži stavke.");
+                return;
+            }
+
             if (SelectedSupplier == null)
             {
                 OnErrorOccurred("Odaberite dobavljača.");
@@ -700,21 +716,18 @@ namespace Caupo.ViewModels
             }
 
             IsBusy = true;
-
             bool ulazSpremljen = false;
 
             try
             {
                 using var db = new AppDbContext();
-
                 await using var transaction = await db.Database.BeginTransactionAsync();
 
                 TblUlaz? existing = null;
 
                 if (edited.IdUlaza != 0)
                 {
-                    existing = await db.Ulaz
-                        .FirstOrDefaultAsync(x => x.IdUlaza == edited.IdUlaza);
+                    existing = await db.Ulaz.FirstOrDefaultAsync(x => x.IdUlaza == edited.IdUlaza);
 
                     if (existing == null)
                         throw new InvalidOperationException("Ulaz više ne postoji u bazi.");
@@ -781,7 +794,6 @@ namespace Caupo.ViewModels
                     else
                     {
                         target = new TblUlazStavke();
-
                         db.UlazStavke.Add(target);
                     }
 
@@ -809,7 +821,6 @@ namespace Caupo.ViewModels
                 edited.IznosFakture = existing.IznosFakture;
 
                 _savedHeader = HeaderFingerprint(edited);
-
                 HasUnsavedChanges = false;
 
                 await LoadStockInAsync(savedNumber);
@@ -817,7 +828,6 @@ namespace Caupo.ViewModels
                 using (var knjigaDb = new AppDbContext())
                 {
                     var knjigaService = new KnjigaSankaService(knjigaDb);
-
                     await knjigaService.SinhronizujDoDanasAsync();
                 }
 
@@ -962,8 +972,7 @@ namespace Caupo.ViewModels
 
         // KALKULACIJA RS, FBIH I SRBIJA
 
-        public void PrintKalkulacija(ObservableCollection<TblUlazStavke> stavke,
-            TblFirma firma, TblUlaz ulaz, TblDobavljaci dobavljac)
+        public void PrintKalkulacija(ObservableCollection<TblUlazStavke> stavke, TblFirma firma, TblUlaz ulaz, TblDobavljaci dobavljac)
         {
             if (!SupportsCalculation) return;
 
@@ -971,7 +980,6 @@ namespace Caupo.ViewModels
             bool pdv = PDVKorisnik;
 
             string identifikacija = srbija ? "PIB" : "JIB";
-            string valuta = srbija ? "RSD" : "KM";
             string naslov = srbija ? "KALKULACIJA PRODAJNE CENE" : "KALKULACIJA CIJENA";
 
             var doc = new FlowDocument
@@ -1044,7 +1052,7 @@ namespace Caupo.ViewModels
             podaci.Inlines.Add($"Datum ulaza: {ulaz.Datum:dd.MM.yyyy}\n");
             podaci.Inlines.Add($"Datum izrade: {ulaz.DatumDokumenta:dd.MM.yyyy}\n");
             podaci.Inlines.Add($"Faktura: {ulaz.BrojFakture} od {ulaz.DatumFakture:dd.MM.yyyy}\n");
-            podaci.Inlines.Add($"Valuta: {valuta}");
+            podaci.Inlines.Add($"Valuta: {Globals.Valuta}");
 
             doc.Blocks.Add(podaci);
 
@@ -1057,62 +1065,59 @@ namespace Caupo.ViewModels
             {
                 kolone = new[]
                 {
-                    "R.br.",
-                    "Naziv robe",
-                    "JM",
-                    "Količina",
-                    "Nabavna cena po JM",
-                    "Vrednost nabavljene robe",
-                    "Zavisni troškovi",
-                    "Iznos razlike u ceni",
-                    pdv ? "Prodajna vrednost bez PDV-a" : "Prodajna vrednost",
-                    "Stopa PDV-a",
-                    "Iznos PDV-a",
-                    pdv ? "Prodajna vrednost sa PDV-om" : "Ukupna prodajna vrednost",
-                    "Prodajna cena po JM"
-                };
+            "R.br.",
+            "Naziv robe",
+            "JM",
+            "Količina",
+            "Nabavna cena po JM",
+            "Vrednost nabavljene robe",
+            "Zavisni troškovi",
+            "Iznos razlike u ceni",
+            pdv ? "Prodajna vrednost bez PDV-a" : "Prodajna vrednost",
+            "Stopa PDV-a",
+            "Iznos PDV-a",
+            pdv ? "Prodajna vrednost sa PDV-om" : "Ukupna prodajna vrednost",
+            "Prodajna cena po JM"
+        };
 
                 sirine = new double[]
                 {
-                    35, 180, 40, 55, 85, 85, 65,
-                    85, 85, 55, 65, 90, 85
+            35, 180, 40, 55, 85, 85, 65,
+            85, 85, 55, 65, 90, 85
                 };
             }
             else
             {
                 kolone = new[]
                 {
-                    "R.br.",
-                    "Naziv artikla",
-                    "JM",
-                    "Količina",
-                    pdv ? "Fakturna cijena bez PDV-a" : "Fakturna cijena",
-                    pdv ? "Fakturna vrijednost bez PDV-a" : "Fakturna vrijednost",
-                    "Rabat %",
-                    "Zavisni troškovi",
-                    pdv ? "Nabavna cijena bez PDV-a" : "Nabavna cijena",
-                    pdv ? "Nabavna vrijednost bez PDV-a" : "Nabavna vrijednost",
-                    "Stopa razlike u cijeni %",
-                    "Iznos razlike u cijeni",
-                    pdv ? "Prodajna vrijednost bez PDV-a" : "Prodajna vrijednost",
-                    "Stopa PDV-a",
-                    "Iznos PDV-a",
-                    pdv ? "Maloprodajna vrijednost sa PDV-om" : "Maloprodajna vrijednost",
-                    pdv ? "Maloprodajna cijena sa PDV-om" : "Maloprodajna cijena"
-                };
+            "R.br.",
+            "Naziv artikla",
+            "JM",
+            "Količina",
+            pdv ? "Fakturna cijena bez PDV-a" : "Fakturna cijena",
+            pdv ? "Fakturna vrijednost bez PDV-a" : "Fakturna vrijednost",
+            "Rabat %",
+            "Zavisni troškovi",
+            pdv ? "Nabavna cijena bez PDV-a" : "Nabavna cijena",
+            pdv ? "Nabavna vrijednost bez PDV-a" : "Nabavna vrijednost",
+            "Stopa razlike u cijeni %",
+            "Iznos razlike u cijeni",
+            pdv ? "Prodajna vrijednost bez PDV-a" : "Prodajna vrijednost",
+            "Stopa PDV-a",
+            "Iznos PDV-a",
+            pdv ? "Maloprodajna vrijednost sa PDV-om" : "Maloprodajna vrijednost",
+            pdv ? "Maloprodajna cijena sa PDV-om" : "Maloprodajna cijena"
+        };
 
                 sirine = new double[]
                 {
-                    30, 155, 35, 45, 65, 65, 45, 55, 65,
-                    65, 55, 65, 65, 50, 55, 75, 75
+            30, 155, 35, 45, 65, 65, 45, 55, 65,
+            65, 55, 65, 65, 50, 55, 75, 75
                 };
             }
 
             foreach (double sirina in sirine)
-                table.Columns.Add(new TableColumn
-                {
-                    Width = new GridLength(sirina)
-                });
+                table.Columns.Add(new TableColumn { Width = new GridLength(sirina) });
 
             doc.Blocks.Add(table);
 
@@ -1125,14 +1130,11 @@ namespace Caupo.ViewModels
             foreach (string kolona in kolone)
             {
                 var cell = CreateCell(kolona, TextAlignment.Center, true);
-
                 cell.Background = Brushes.Gainsboro;
-
                 tableHeaderRow.Cells.Add(cell);
             }
 
             var bodyGroup = new TableRowGroup();
-
             table.RowGroups.Add(bodyGroup);
 
             void AddRow(string[] values, bool bold = false)
@@ -1171,43 +1173,43 @@ namespace Caupo.ViewModels
                 {
                     AddRow(new[]
                     {
-                        index.ToString(),
-                        s.Artikl ?? "",
-                        s.JedinicaMjereName ?? "",
-                        s.Kolicina.ToString("0.####"),
-                        s.NabavnaCijenaBezPDV.ToString("0.00##"),
-                        s.NabavnaVrijednostBezPDV.ToString("N2"),
-                        "0,00",
-                        s.RazlikaCijBezPDV.ToString("N2"),
-                        s.ProdajnaVrijBezIPDV.ToString("N2"),
-                        stopaPDV,
-                        iznosPDV,
-                        s.MPVrijednost.ToString("N2"),
-                        (s.Cijena ?? s.CijenaBezUPDV).ToString("0.00##")
-                    });
+                index.ToString(),
+                s.Artikl ?? "",
+                s.JedinicaMjereName ?? "",
+                s.Kolicina.ToString("0.####"),
+                s.NabavnaCijenaBezPDV.ToString("0.00##"),
+                s.NabavnaVrijednostBezPDV.ToString("N2"),
+                "0,00",
+                s.RazlikaCijBezPDV.ToString("N2"),
+                s.ProdajnaVrijBezIPDV.ToString("N2"),
+                stopaPDV,
+                iznosPDV,
+                s.MPVrijednost.ToString("N2"),
+                (s.Cijena ?? s.CijenaBezUPDV).ToString("0.00##")
+            });
                 }
                 else
                 {
                     AddRow(new[]
                     {
-                        index.ToString(),
-                        s.Artikl ?? "",
-                        s.JedinicaMjereName ?? "",
-                        s.Kolicina.ToString("0.####"),
-                        s.CijenaBezUPDV.ToString("0.00##"),
-                        s.FakVrBezPDV.ToString("N2"),
-                        s.Rabat.ToString("0.##"),
-                        "0,00",
-                        s.NabavnaCijenaBezPDV.ToString("0.00##"),
-                        s.NabavnaVrijednostBezPDV.ToString("N2"),
-                        s.MarzaPostotak.ToString("N2"),
-                        s.RazlikaCijBezPDV.ToString("N2"),
-                        s.ProdajnaVrijBezIPDV.ToString("N2"),
-                        stopaPDV,
-                        iznosPDV,
-                        s.MPVrijednost.ToString("N2"),
-                        (s.Cijena ?? s.CijenaBezUPDV).ToString("0.00##")
-                    });
+                index.ToString(),
+                s.Artikl ?? "",
+                s.JedinicaMjereName ?? "",
+                s.Kolicina.ToString("0.####"),
+                s.CijenaBezUPDV.ToString("0.00##"),
+                s.FakVrBezPDV.ToString("N2"),
+                s.Rabat.ToString("0.##"),
+                "0,00",
+                s.NabavnaCijenaBezPDV.ToString("0.00##"),
+                s.NabavnaVrijednostBezPDV.ToString("N2"),
+                s.MarzaPostotak.ToString("N2"),
+                s.RazlikaCijBezPDV.ToString("N2"),
+                s.ProdajnaVrijBezIPDV.ToString("N2"),
+                stopaPDV,
+                iznosPDV,
+                s.MPVrijednost.ToString("N2"),
+                (s.Cijena ?? s.CijenaBezUPDV).ToString("0.00##")
+            });
                 }
 
                 index++;
@@ -1221,20 +1223,20 @@ namespace Caupo.ViewModels
                 {
                     AddRow(new[]
                     {
-                        "",
-                        $"PDV {grupa.Key:0.##}%",
-                        "",
-                        "",
-                        "",
-                        grupa.Sum(x => x.NabavnaVrijednostBezPDV).ToString("N2"),
-                        "",
-                        grupa.Sum(x => x.RazlikaCijBezPDV).ToString("N2"),
-                        grupa.Sum(x => x.ProdajnaVrijBezIPDV).ToString("N2"),
-                        grupa.Key.ToString("0.##"),
-                        grupa.Sum(x => x.IznosIPDV).ToString("N2"),
-                        grupa.Sum(x => x.MPVrijednost).ToString("N2"),
-                        ""
-                    }, true);
+                "",
+                $"PDV {grupa.Key:0.##}%",
+                "",
+                "",
+                "",
+                grupa.Sum(x => x.NabavnaVrijednostBezPDV).ToString("N2"),
+                "",
+                grupa.Sum(x => x.RazlikaCijBezPDV).ToString("N2"),
+                grupa.Sum(x => x.ProdajnaVrijBezIPDV).ToString("N2"),
+                grupa.Key.ToString("0.##"),
+                grupa.Sum(x => x.IznosIPDV).ToString("N2"),
+                grupa.Sum(x => x.MPVrijednost).ToString("N2"),
+                ""
+            }, true);
                 }
             }
 
@@ -1249,35 +1251,35 @@ namespace Caupo.ViewModels
             {
                 AddRow(new[]
                 {
-                    "", "UKUPNO", "", "", "",
-                    sumNabavna.ToString("N2"),
-                    "0,00",
-                    sumRazlika.ToString("N2"),
-                    sumProdajna.ToString("N2"),
-                    "",
-                    pdv ? sumPDV.ToString("N2") : "",
-                    sumMP.ToString("N2"),
-                    ""
-                }, true);
+            "", "UKUPNO", "", "", "",
+            sumNabavna.ToString("N2"),
+            "0,00",
+            sumRazlika.ToString("N2"),
+            sumProdajna.ToString("N2"),
+            "",
+            pdv ? sumPDV.ToString("N2") : "",
+            sumMP.ToString("N2"),
+            ""
+        }, true);
             }
             else
             {
                 AddRow(new[]
                 {
-                    "", "UKUPNO", "", "", "",
-                    sumFakturna.ToString("N2"),
-                    "",
-                    "0,00",
-                    "",
-                    sumNabavna.ToString("N2"),
-                    "",
-                    sumRazlika.ToString("N2"),
-                    sumProdajna.ToString("N2"),
-                    "",
-                    pdv ? sumPDV.ToString("N2") : "",
-                    sumMP.ToString("N2"),
-                    ""
-                }, true);
+            "", "UKUPNO", "", "", "",
+            sumFakturna.ToString("N2"),
+            "",
+            "0,00",
+            "",
+            sumNabavna.ToString("N2"),
+            "",
+            sumRazlika.ToString("N2"),
+            sumProdajna.ToString("N2"),
+            "",
+            pdv ? sumPDV.ToString("N2") : "",
+            sumMP.ToString("N2"),
+            ""
+        }, true);
             }
 
             var footer = new Table
@@ -1348,9 +1350,7 @@ namespace Caupo.ViewModels
             for (int i = 0; i < sirine.Length; i++)
                 table.Columns[i].Width = new GridLength(sirine[i] * faktor);
 
-            printDlg.PrintDocument(
-                ((IDocumentPaginatorSource)doc).DocumentPaginator,
-                naslov);
+            printDlg.PrintDocument(((IDocumentPaginatorSource)doc).DocumentPaginator, naslov);
         }
 
         private static TableCell CreateCell(string text, TextAlignment alignment, bool bold = false)

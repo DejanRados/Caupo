@@ -158,25 +158,18 @@ namespace Caupo.Models
 
                 _datumBloka = DateTime.Now;
 
-                string? printer = _vrstaBloka == Kuhinja ? _printerKuhinja : _printerSank;
+                // Evidentiranje bloka nezavisno od fizičke štampe.
 
                 if (_vrstaBloka == Kuhinja)
-                    await ProcessKitchenAsync();
-
-                if (string.IsNullOrWhiteSpace(printer))
                 {
-                    Debug.WriteLine(_vrstaBloka == Kuhinja
-                        ? "[BLOK] Kuhinjski printer nije definisan. Fizička štampa preskočena."
-                        : "[BLOK] Printer za šank nije definisan. Štampa preskočena.");
-
-                    return;
+                    await ProcessKitchenAsync();
                 }
-
-                if (!PrinterExists(printer))
-                    throw new InvalidOperationException($"Printer '{printer}' nije pronađen među instaliranim printerima.");
-
-                if (_vrstaBloka == Sank)
+                else
+                {
                     _brojBloka = await InsertSankAsync();
+
+                    Debug.WriteLine($"[BLOK] Šank blok {_brojBloka} spremljen u bazu.");
+                }
 
                 int brojKopija = GetBrojKopijaBloka();
 
@@ -186,7 +179,27 @@ namespace Caupo.Models
                     return;
                 }
 
-                PrintDocument(printer, brojKopija);
+                string? printer = _vrstaBloka == Kuhinja ? _printerKuhinja : _printerSank;
+
+                if (string.IsNullOrWhiteSpace(printer))
+                {
+                    Debug.WriteLine($"[BLOK] Blok {_brojBloka} spremljen. Printer za {_vrstaBloka} nije definisan.");
+                    return;
+                }
+
+                if (!PrinterExists(printer))
+                    throw new InvalidOperationException(
+                        $"BLOK {_brojBloka} je spremljen, ali printer '{printer}' nije pronađen među instaliranim printerima.");
+
+                try
+                {
+                    PrintDocument(printer, brojKopija);
+                }
+                catch (Exception ex)
+                {
+                    throw new InvalidOperationException(
+                        $"BLOK {_brojBloka} je spremljen, ali nije uspješno poslan na štampanje.", ex);
+                }
             }
             catch (Exception ex)
             {
@@ -455,7 +468,8 @@ namespace Caupo.Models
             DrawLine(g, left, width, ref y);
 
             decimal total = _stavke.Sum(s => (s.UnitPrice ?? 0m) * (s.Quantity ?? 0m));
-            DrawRightAligned(g, $"Ukupno: {total:0.00} KM", bold, right, y);
+
+            DrawRightAligned(g, $"Ukupno: {total:0.00} {Globals.Valuta}", bold, right, y);
 
             e.HasMorePages = false;
         }

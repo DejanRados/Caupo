@@ -20,18 +20,20 @@ namespace Caupo.Fiscal.Croatia.Helpers
         public Task<IReadOnlyList<CroatiaTaxSummary>> CalculateAsync(
             IReadOnlyList<RacunStavka> items, CancellationToken cancellationToken = default)
         {
-            return CalculateAsync(items, _settings.ConsumptionTaxRate, cancellationToken);
+            return CalculateAsync(items, _settings.ConsumptionTaxRate, _settings.IsVatRegistered, cancellationToken);
         }
 
         public async Task<IReadOnlyList<CroatiaTaxSummary>> CalculateAsync(
-            IReadOnlyList<RacunStavka> items, decimal pnpRate, CancellationToken cancellationToken = default)
+            IReadOnlyList<RacunStavka> items, decimal pnpRate, bool isVatRegistered,
+            CancellationToken cancellationToken = default)
         {
             if (items == null || items.Count == 0)
                 return Array.Empty<CroatiaTaxSummary>();
 
             await using var db = new AppDbContext();
 
-            var taxRates = await db.Set<TblPoreskeStope>().AsNoTracking()
+            var taxRates = await db.Set<TblPoreskeStope>()
+                .AsNoTracking()
                 .ToDictionaryAsync(x => x.IdStope, x => x.Postotak ?? 0m, cancellationToken);
 
             var totals = new Dictionary<decimal, (decimal Gross, decimal Vat, decimal Pnp, decimal PnpGross, decimal PnpVat)>();
@@ -49,7 +51,8 @@ namespace Caupo.Fiscal.Croatia.Helpers
 
                 decimal vatRate = 0m;
 
-                if (item.PoreskaStopa.HasValue && !taxRates.TryGetValue(item.PoreskaStopa.Value, out vatRate))
+                if (isVatRegistered && item.PoreskaStopa.HasValue &&
+                    !taxRates.TryGetValue(item.PoreskaStopa.Value, out vatRate))
                     throw new FiscalException($"Poreska stopa ID {item.PoreskaStopa.Value} za stavku '{item.Name}' nije pronađena u bazi.");
 
                 decimal itemPnpRate = item.PorezNaPotrosnju ? pnpRate : 0m;
@@ -80,7 +83,7 @@ namespace Caupo.Fiscal.Croatia.Helpers
             {
                 decimal vat = RoundFiscal(group.Value.Vat);
 
-                // PNP se zaokružuje na nivou računa, bez gubitka centa između PDV grupa.
+                // PNP se zaokružuje na nivou računa.
                 totalPnpExact += group.Value.Pnp;
 
                 decimal nextPnpRounded = RoundFiscal(totalPnpExact);
@@ -118,7 +121,8 @@ namespace Caupo.Fiscal.Croatia.Helpers
         }
 
         public Task<IReadOnlyList<CroatiaTaxSummary>> CalculateFromStoredItemsAsync(
-            IReadOnlyList<TblRacunStavka> items, decimal pnpRate, CancellationToken cancellationToken = default)
+            IReadOnlyList<TblRacunStavka> items, decimal pnpRate, bool isVatRegistered,
+            CancellationToken cancellationToken = default)
         {
             if (items == null || items.Count == 0)
                 return Task.FromResult<IReadOnlyList<CroatiaTaxSummary>>(Array.Empty<CroatiaTaxSummary>());
@@ -132,7 +136,7 @@ namespace Caupo.Fiscal.Croatia.Helpers
                 PorezNaPotrosnju = x.PorezNaPotrosnju
             }).ToList();
 
-            return CalculateAsync(receiptItems, pnpRate, cancellationToken);
+            return CalculateAsync(receiptItems, pnpRate, isVatRegistered, cancellationToken);
         }
 
         private static decimal RoundFiscal(decimal amount) =>

@@ -49,9 +49,8 @@ namespace Caupo.Views
             {
                 await using var db = new AppDbContext();
 
-                TblRadnici? worker = await db.Radnici
-                    .AsNoTracking()
-                    .FirstOrDefaultAsync(x => x.Lozinka == password);
+                TblRadnici? worker = await db.Radnici.AsNoTracking()
+                    .FirstOrDefaultAsync(x => x.Aktivan && x.Lozinka == password);
 
                 if (worker == null)
                 {

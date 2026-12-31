@@ -453,7 +453,16 @@ namespace Caupo.ViewModels
             }
 
             if (!tura.HasValue)
-                throw new InvalidOperationException("Odabrani sto je zauzeo drugi konobar.");
+            {
+                await using var db = new AppDbContext();
+
+                bool aktivan = await db.Radnici.AnyAsync(x =>
+                    x.IdRadnika == konobar.IdRadnika && x.Aktivan);
+
+                throw new InvalidOperationException(aktivan
+                    ? "Odabrani sto je zauzeo drugi konobar."
+                    : "Konobar više nije aktivan.");
+            }
 
             StavkeRacuna.Clear();
 

@@ -127,12 +127,14 @@ namespace Caupo.ViewModels
                     OnPropertyChanged(nameof(ShowRS));
                     OnPropertyChanged(nameof(ShowHR));
                     OnPropertyChanged(nameof(ShowSR));
+                    OnPropertyChanged(nameof(TaxIdLabel));
+                    OnPropertyChanged(nameof(CanEditPdvNumber));
                     OnPropertyChanged(nameof(CanChangeExternalPrinter));
                     OnPropertyChanged(nameof(ExterniPrinter));
 
                     if (_settingsLoaded)
                     {
-                        _regionPromijenjen = true;
+                       
                         _ = PreviewPoreskeStopeAsync(value);
                     }
                 }
@@ -150,6 +152,8 @@ namespace Caupo.ViewModels
 
         public bool ShowSR =>
             OdabranaDrzava == Drzava.Srbija;
+
+       
 
         #endregion
 
@@ -217,8 +221,15 @@ namespace Caupo.ViewModels
             }
         }
 
-        public bool CanEditPdvNumber => PDVKorisnik == 1;
+        //public bool CanEditPdvNumber => PDVKorisnik == 1;
+        public string TaxIdLabel => OdabranaDrzava switch
+        {
+            Drzava.Srbija => "PIB",
+            Drzava.Hrvatska => "OIB",
+            _ => "JIB"
+        };
 
+        public bool CanEditPdvNumber => (ShowFBIH || ShowRS) && PDVKorisnik == 1;
         #endregion
 
 
@@ -395,7 +406,11 @@ namespace Caupo.ViewModels
         public string SrbijaEnvironment
         {
             get => _srbijaEnvironment;
-            set => SetProperty(ref _srbijaEnvironment, value);
+            set
+            {
+                if (SetProperty(ref _srbijaEnvironment, value) && _settingsLoaded && ShowSR)
+                    _ = PreviewPoreskeStopeAsync(OdabranaDrzava);
+            }
         }
 
 
@@ -711,7 +726,7 @@ namespace Caupo.ViewModels
         #endregion
 
         private bool _settingsLoaded;
-        private bool _regionPromijenjen;
+       
 
 
         #region Commands
@@ -744,7 +759,7 @@ namespace Caupo.ViewModels
 
         public ICommand UpdateCommand { get; }
 
-        public ICommand DeleteCommand { get; }
+        public ICommand ChangeWorkerStatusCommand { get; }
 
         public ICommand NewPoreskaStopaCommand { get; }
 
@@ -811,16 +826,11 @@ namespace Caupo.ViewModels
             DobaviSrbijaPoreskeStopeCommand =
                     new AsyncRelayCommand(DobaviSrbijaPoreskeStopeAsync);
 
-            NewRadnikCommand =
-                new RelayCommand(OpenNewRadnik);
+            NewRadnikCommand = new RelayCommand(OpenNewRadnik);
 
-            UpdateCommand =
-                new AsyncRelayCommand(
-                    async () => await OpenUpdateRadnik(SelectedRadnik));
+            UpdateCommand = new AsyncRelayCommand<TblRadnici>(OpenUpdateRadnik);
 
-            DeleteCommand =
-                new AsyncRelayCommand(
-                    async () => await DeleteRadnik(SelectedRadnik));
+            ChangeWorkerStatusCommand = new AsyncRelayCommand<TblRadnici>(PromijeniStatusRadnikaAsync);
 
             NewPoreskaStopaCommand = new RelayCommand(OpenNewPoreskaStopa);
 
@@ -1064,7 +1074,8 @@ namespace Caupo.ViewModels
         {
             try
             {
-                using var db = new AppDbContext();
+                await using var db = new AppDbContext();
+                await using var transaction = await db.Database.BeginTransactionAsync();
 
                 string oznakaTrim = oznaka.Trim().ToUpperInvariant();
 
@@ -1088,12 +1099,35 @@ namespace Caupo.ViewModels
                     return;
                 }
 
-                postojeca.Opis = opis.Trim();
-                postojeca.Postotak = postotak;
-                postojeca.Oznaka = oznakaTrim;
-                postojeca.Aktivna = true;
+                if (postojeca.Postotak == postotak && postojeca.Oznaka == oznakaTrim)
+                {
+                    postojeca.Opis = opis.Trim();
+                    postojeca.Aktivna = true;
 
-                await db.SaveChangesAsync();
+                    await db.SaveChangesAsync();
+                }
+                else
+                {
+                    postojeca.Aktivna = false;
+
+                    var novaStopa = new TblPoreskeStope
+                    {
+                        Opis = opis.Trim(),
+                        Postotak = postotak,
+                        Oznaka = oznakaTrim,
+                        Aktivna = true
+                    };
+
+                    db.PoreskeStope.Add(novaStopa);
+
+                    await db.SaveChangesAsync();
+
+                    await db.Artikli
+                        .Where(x => x.PoreskaStopa == idStope)
+                        .ExecuteUpdateAsync(x => x.SetProperty(a => a.PoreskaStopa, (int?)novaStopa.IdStope));
+                }
+
+                await transaction.CommitAsync();
                 await LoadPoreskeStopeAsync();
             }
             catch (Exception ex)
@@ -1250,75 +1284,25 @@ namespace Caupo.ViewModels
             }
         }
 
-        private async Task SyncPoreskeStopeFromJsonAsync(Drzava drzava)
+        private async Task<bool> SyncPoreskeStopeFromJsonAsync(Drzava drzava)
         {
-            try
-            {
-                var jsonStope = await TaxRatesJsonService.GetRatesAsync(drzava.ToString());
+            bool azurirano = await TaxRatesJsonService.SynchronizeAsync(
+                drzava.ToString(), fromSettings: true, serbiaEnvironment: SrbijaEnvironment);
 
-                if (jsonStope.Count == 0)
-                    throw new Exception($"JSON ne sadrži poreske stope za {drzava}.");
+            await LoadPoreskeStopeAsync();
 
-                await using var db = new AppDbContext();
-
-                var postojeceStope = await db.PoreskeStope.ToListAsync();
-
-                // Prvo deaktiviramo sve postojeće stope.
-                // Ništa ne brišemo jer artikli mogu referencirati IdStope.
-                foreach (var stopa in postojeceStope)
-                    stopa.Aktivna = false;
-
-                foreach (var jsonStopa in jsonStope)
-                {
-                    string oznaka = jsonStopa.Oznaka.Trim();
-
-                    var postojeca = postojeceStope.FirstOrDefault(x =>
-                        !string.IsNullOrWhiteSpace(x.Oznaka) &&
-                        string.Equals(x.Oznaka.Trim(), oznaka, StringComparison.Ordinal));
-
-                    if (postojeca != null)
-                    {
-                        postojeca.Opis = jsonStopa.Opis.Trim();
-                        postojeca.Postotak = jsonStopa.Postotak;
-                        postojeca.Oznaka = oznaka;
-                        postojeca.Aktivna = true;
-
-                        Debug.WriteLine($"[PORESKE STOPE] Aktivirana postojeća: ID={postojeca.IdStope}, Oznaka={oznaka}, Stopa={jsonStopa.Postotak}%");
-                    }
-                    else
-                    {
-                        var nova = new TblPoreskeStope
-                        {
-                            Opis = jsonStopa.Opis.Trim(),
-                            Postotak = jsonStopa.Postotak,
-                            Oznaka = oznaka,
-                            Aktivna = true
-                        };
-
-                        db.PoreskeStope.Add(nova);
-
-                        Debug.WriteLine($"[PORESKE STOPE] Dodajem novu: Oznaka={oznaka}, Stopa={jsonStopa.Postotak}%");
-                    }
-                }
-
-                await db.SaveChangesAsync();
-                await LoadPoreskeStopeAsync();
-
-                Debug.WriteLine($"[PORESKE STOPE] {drzava}: spremljeno {jsonStope.Count} stopa u bazu.");
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"[PORESKE STOPE] Greška JSON sinhronizacije za {drzava}: {ex}");
-                ShowError("Greška pri spremanju poreskih stopa:\n\n" + ex.Message);
-                throw;
-            }
+            return azurirano;
         }
 
         private async Task PreviewPoreskeStopeAsync(Drzava drzava)
         {
             try
             {
-                var jsonStope = await TaxRatesJsonService.GetRatesAsync(drzava.ToString());
+                string environment = SrbijaEnvironment;
+                var jsonStope = await TaxRatesJsonService.GetRatesAsync(drzava.ToString(), environment);
+
+                if (drzava != OdabranaDrzava || (drzava == Drzava.Srbija && environment != SrbijaEnvironment))
+                    return;
 
                 PoreskeStope = new ObservableCollection<TblPoreskeStope>(
                     jsonStope.Select(x => new TblPoreskeStope
@@ -1601,102 +1585,9 @@ namespace Caupo.ViewModels
         }
 
 
-        private async Task SpremiSrbijaPoreskeStopeAsync(
-    List<TblPoreskeStope> noveStope)
+        private async Task SpremiSrbijaPoreskeStopeAsync(List<TblPoreskeStope> noveStope)
         {
-            if (noveStope == null ||
-               noveStope.Count == 0)
-            {
-                throw new Exception(
-                    "Nema poreskih stopa za spremanje.");
-            }
-
-            await using var db =
-                new AppDbContext();
-
-            var postojeceStope =
-                await db.PoreskeStope
-                    .ToListAsync();
-
-            // Sve postojeće prvo označimo kao neaktivne.
-            // One koje VPFR ponovo vrati biće ponovo aktivirane.
-            foreach (var postojeca in postojeceStope)
-            {
-                postojeca.Aktivna = false;
-            }
-
-            foreach (var nova in noveStope)
-            {
-                if (string.IsNullOrWhiteSpace(nova.Oznaka))
-                {
-                    continue;
-                }
-
-                var postojeca =
-                    postojeceStope.FirstOrDefault(
-                        x =>
-                            !string.IsNullOrWhiteSpace(x.Oznaka) &&
-                            string.Equals(
-                                x.Oznaka,
-                                nova.Oznaka,
-                                StringComparison.Ordinal));
-
-                if (postojeca != null)
-                {
-                    // Postoji ista fiskalna oznaka.
-                    // Zadržavamo IdStope.
-                    postojeca.Postotak =
-                        nova.Postotak;
-
-                    postojeca.Opis =
-                        nova.Opis;
-
-                    postojeca.Oznaka =
-                        nova.Oznaka;
-
-                    postojeca.Aktivna =
-                        true;
-
-                    Debug.WriteLine(
-                        $"[SRBIJA] Ažurirana stopa: " +
-                        $"ID={postojeca.IdStope}, " +
-                        $"Oznaka={postojeca.Oznaka}, " +
-                        $"Postotak={postojeca.Postotak}");
-                }
-                else
-                {
-                    // Nova oznaka koju ranije nismo imali.
-                    var novaStopa =
-                        new TblPoreskeStope
-                        {
-                            Postotak =
-                                nova.Postotak,
-
-                            Opis =
-                                nova.Opis,
-
-                            Oznaka =
-                                nova.Oznaka,
-
-                            Aktivna =
-                                true
-                        };
-
-                    db.PoreskeStope.Add(
-                        novaStopa);
-
-                    Debug.WriteLine(
-                        $"[SRBIJA] Dodana nova stopa: " +
-                        $"Oznaka={nova.Oznaka}, " +
-                        $"Postotak={nova.Postotak}");
-                }
-            }
-
-            await db.SaveChangesAsync();
-
-            Debug.WriteLine(
-                $"[SRBIJA] Sinhronizacija poreskih stopa završena. " +
-                $"Aktivnih sa VPFR-a: {noveStope.Count}");
+            await TaxRatesJsonService.SavePfrRatesAsync(noveStope);
         }
 
 
@@ -2014,30 +1905,40 @@ namespace Caupo.ViewModels
             string jsonPath = Path.Combine(AppContext.BaseDirectory, fileName);
 
             if (!File.Exists(jsonPath))
-                throw new FileNotFoundException(
-                    $"Nije pronađen {fileName}.", jsonPath);
+                throw new FileNotFoundException($"Nije pronađen {fileName}.", jsonPath);
 
             await using var db = new AppDbContext();
 
-            // PRODUKCIJA: Uvoz samo kada je tabela prazna.
-            // Za sada je namjerno isključeno radi testiranja.
-            //
-             if (await db.Set<TblArtikli>().AnyAsync())
-                 return;
+            // Uvoz se izvršava samo kada je tabela artikala prazna.
+            if (await db.Set<TblArtikli>().AnyAsync())
+                return;
 
             string json = await File.ReadAllTextAsync(jsonPath);
 
             using JsonDocument document = JsonDocument.Parse(json);
 
-            JsonElement artikliJson =
-                document.RootElement.GetProperty("artikli");
+            JsonElement artikliJson = document.RootElement.GetProperty("artikli");
 
             string regija = OdabranaDrzava.ToString();
+            string configurationKey = TaxRatesJsonService.GetConfigurationKey(regija, SrbijaEnvironment);
 
-            var poreskeStope = await db.PoreskeStope
-                .AsNoTracking()
+            var poreskeStope = await db.PoreskeStope.AsNoTracking()
                 .Where(x => x.Aktivna)
                 .ToListAsync();
+
+            string? oznakaNeobveznika = PDVKorisnik == 0
+                ? configurationKey switch
+                {
+                    "FederacijaBiH" => "A",
+                    "RepublikaSrpska" => "\u0410",
+                    "Srbija" => "\u0410",
+                    "SrbijaSandbox" => poreskeStope.SingleOrDefault(x =>
+                        x.Postotak == 0m && string.Equals(x.Opis?.Trim(), "N-TAX", StringComparison.OrdinalIgnoreCase))?.Oznaka
+                        ?? throw new InvalidOperationException("Sandbox poreska stopa za neobveznika nije pronađena."),
+                    "Hrvatska" => "0",
+                    _ => throw new InvalidOperationException("Nepoznata regija.")
+                }
+                : null;
 
             var artikli = new List<TblArtikli>();
 
@@ -2046,50 +1947,33 @@ namespace Caupo.ViewModels
                 string sifra = item.GetProperty("Sifra").GetString()
                     ?? throw new Exception("Artikl nema šifru.");
 
-                string naziv = item
-                    .GetProperty("Nazivi")
-                    .GetProperty(regija)
-                    .GetString()
+                string naziv = item.GetProperty("Nazivi").GetProperty(regija).GetString()
                     ?? throw new Exception($"Artikl {sifra} nema naziv.");
 
-                decimal normativ =
-                    item.GetProperty("Normativ").GetDecimal();
+                decimal normativ = item.GetProperty("Normativ").GetDecimal();
 
                 string nazivNormativa = normativ == 1m
                     ? naziv
-                    : $"{naziv} {normativ.ToString(
-                        "0.##",
-                        System.Globalization.CultureInfo.InvariantCulture)}";
+                    : $"{naziv} {normativ.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}";
 
-                string poreskaOznaka = item
-                    .GetProperty("PoreskaOznakaPoRegiji")
-                    .GetProperty(regija)
-                    .GetString()
-                    ?? throw new Exception(
-                        $"Artikl {sifra} nema poresku oznaku.");
+                string poreskaOznaka = oznakaNeobveznika
+                    ?? item.GetProperty("PoreskaOznakaPoRegiji").GetProperty(configurationKey).GetString()
+                    ?? throw new Exception($"Artikl {sifra} nema poresku oznaku.");
 
                 var stopa = poreskeStope.FirstOrDefault(x =>
-                    string.Equals(
-                        x.Oznaka?.Trim(),
-                        poreskaOznaka.Trim(),
-                        StringComparison.Ordinal));
+                    string.Equals(x.Oznaka?.Trim(), poreskaOznaka.Trim(), StringComparison.Ordinal));
 
                 if (stopa == null)
-                    throw new Exception(
-                        $"Za artikl {sifra} nije pronađena poreska stopa '{poreskaOznaka}'.");
+                    throw new Exception($"Za artikl {sifra} nije pronađena poreska stopa '{poreskaOznaka}'.");
 
                 string? slika = item.GetProperty("Slika").GetString();
 
                 if (!string.IsNullOrWhiteSpace(slika))
                 {
-                    slika = Path.GetFullPath(
-                        Path.Combine(AppContext.BaseDirectory, slika));
+                    slika = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, slika));
 
                     if (!File.Exists(slika))
-                    {
-                        Debug.WriteLine(
-                            $"[CATALOG] Slika nije pronađena: {slika}");
-                    }
+                        Debug.WriteLine($"[CATALOG] Slika nije pronađena: {slika}");
                 }
 
                 artikli.Add(new TblArtikli
@@ -2114,16 +1998,14 @@ namespace Caupo.ViewModels
             if (artikli.Select(x => x.Sifra).Distinct().Count() != artikli.Count)
                 throw new Exception("JSON sadrži duple šifre artikala.");
 
-            await using var transaction =
-                await db.Database.BeginTransactionAsync();
+            await using var transaction = await db.Database.BeginTransactionAsync();
 
             db.Set<TblArtikli>().AddRange(artikli);
 
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
 
-            Debug.WriteLine(
-                $"[CATALOG] Uvezeno {artikli.Count} artikala za {regija}.");
+            Debug.WriteLine($"[CATALOG] Uvezeno {artikli.Count} artikala za {configurationKey}.");
         }
 
 
@@ -2141,13 +2023,7 @@ namespace Caupo.ViewModels
 
             try
             {
-                await using (var db = new AppDbContext())
-                {
-                    bool imaAktivnihPoreskihStopa = await db.PoreskeStope.AnyAsync(x => x.Aktivna);
-
-                    if (_regionPromijenjen || !imaAktivnihPoreskihStopa)
-                        await SyncPoreskeStopeFromJsonAsync(OdabranaDrzava);
-                }
+                bool poreskeStopeAzurirane = await SyncPoreskeStopeFromJsonAsync(OdabranaDrzava);
 
                 await ImportCatalogAsync("articles.json");
 
@@ -2212,8 +2088,6 @@ namespace Caupo.ViewModels
 
                 // APLIKACIJA
 
-                // Properties.Settings.Default.DbPath = DbPath?.Trim() ?? string.Empty;
-
                 Properties.Settings.Default.BackupUrl = BackupUrl?.Trim() ?? string.Empty;
                 Properties.Settings.Default.LogoUrl = LogoUrl?.Trim() ?? string.Empty;
                 Properties.Settings.Default.POSPrinter = POSPrinter?.Trim() ?? string.Empty;
@@ -2242,7 +2116,9 @@ namespace Caupo.ViewModels
 
                 Globals.CurrentDbPath = DbPath?.Trim() ?? string.Empty;
 
-                ShowInfo("Podešavanja su spremljena!");
+                ShowInfo(poreskeStopeAzurirane
+                    ? "Podešavanja su spremljena!\n\nPoreske stope su ažurirane.\nProvjerite poreske stope dodijeljene artiklima."
+                    : "Podešavanja su spremljena!");
             }
             catch (Exception ex)
             {
@@ -2272,9 +2148,7 @@ namespace Caupo.ViewModels
 
         private bool ValidateSettings()
         {
-            // =================================================
             // FIRMA
-            // =================================================
 
             if (string.IsNullOrWhiteSpace(Firma))
             {
@@ -2294,9 +2168,33 @@ namespace Caupo.ViewModels
                 return false;
             }
 
-            if (string.IsNullOrWhiteSpace(JIB))
+            string jib = JIB?.Trim() ?? string.Empty;
+            string pdv = PDV?.Trim() ?? string.Empty;
+
+            int taxIdLength = OdabranaDrzava switch
             {
-                ShowError("Unesite JIB/OIB firme.");
+                Drzava.FederacijaBiH or Drzava.RepublikaSrpska => 13,
+                Drzava.Srbija => 9,
+                Drzava.Hrvatska => 11,
+                _ => 0
+            };
+
+            if (!TaxIdValidation.HasDigits(jib, taxIdLength))
+            {
+                ShowError($"{TaxIdLabel} firme mora sadržavati tačno {taxIdLength} cifara.");
+                return false;
+            }
+
+            bool validTaxId = OdabranaDrzava switch
+            {
+                Drzava.FederacijaBiH or Drzava.RepublikaSrpska => TaxIdValidation.IsValidJib(jib),
+                Drzava.Srbija or Drzava.Hrvatska => TaxIdValidation.IsValidMod1110(jib),
+                _ => false
+            };
+
+            if (!validTaxId)
+            {
+                ShowError($"{TaxIdLabel} firme nije ispravan.");
                 return false;
             }
 
@@ -2306,284 +2204,201 @@ namespace Caupo.ViewModels
                 return false;
             }
 
-
             if (PDVKorisnik is not (0 or 1))
             {
                 ShowError("Odaberite da li ste PDV obveznik.");
                 return false;
             }
 
-            if (PDVKorisnik == 1 && !ShowHR && string.IsNullOrWhiteSpace(PDV))
+            if (CanEditPdvNumber)
             {
-                ShowError("Unesite PDV broj.");
-                return false;
-            }
-
-
-            // =================================================
-            // FEDERACIJA BiH
-            // =================================================
-
-            if (OdabranaDrzava == Drzava.FederacijaBiH)
-            {
-                if (string.IsNullOrWhiteSpace(
-                    TringServerIpAddress))
+                if (!TaxIdValidation.HasDigits(pdv, 12))
                 {
-                    ShowError(
-                        "Unesite IP adresu Tring fiskalnog servera.");
+                    ShowError("PDV broj firme mora sadržavati tačno 12 cifara.");
+                    return false;
+                }
 
+                if (!TaxIdValidation.IsValidJib("4" + pdv))
+                {
+                    ShowError("PDV broj firme nije ispravan.");
+                    return false;
+                }
+
+                if (jib[..9] != ("4" + pdv)[..9])
+                {
+                    ShowError("JIB i PDV broj ne pripadaju istom poslovnom subjektu.");
                     return false;
                 }
             }
 
+            // FEDERACIJA BiH
 
-            // =================================================
+            if (ShowFBIH)
+            {
+                if (string.IsNullOrWhiteSpace(TringServerIpAddress))
+                {
+                    ShowError("Unesite IP adresu Tring fiskalnog servera.");
+                    return false;
+                }
+            }
+
             // REPUBLIKA SRPSKA
-            // =================================================
 
-            if (OdabranaDrzava == Drzava.RepublikaSrpska)
+            if (ShowRS)
             {
                 if (string.IsNullOrWhiteSpace(LPFRIP))
                 {
-                    ShowError(
-                        "Unesite LPFR IP adresu.");
-
+                    ShowError("Unesite LPFR IP adresu.");
                     return false;
                 }
 
                 if (string.IsNullOrWhiteSpace(LPFRKey))
                 {
-                    ShowError(
-                        "Unesite LPFR API ključ.");
-
+                    ShowError("Unesite LPFR API ključ.");
                     return false;
                 }
 
                 if (string.IsNullOrWhiteSpace(LPFRPin))
                 {
-                    ShowError(
-                        "Unesite LPFR PIN.");
-
+                    ShowError("Unesite LPFR PIN.");
                     return false;
                 }
             }
 
-
-            // =================================================
             // HRVATSKA
-            // =================================================
 
-            if (OdabranaDrzava == Drzava.Hrvatska)
+            if (ShowHR)
             {
-                if (string.IsNullOrWhiteSpace(
-                    PoslovniProstor))
+                if (string.IsNullOrWhiteSpace(PoslovniProstor))
                 {
-                    ShowError(
-                        "Unesite oznaku poslovnog prostora.");
-
+                    ShowError("Unesite oznaku poslovnog prostora.");
                     return false;
                 }
 
-                if (string.IsNullOrWhiteSpace(
-                    NaplatniUredjaj))
+                if (string.IsNullOrWhiteSpace(NaplatniUredjaj))
                 {
-                    ShowError(
-                        "Unesite oznaku naplatnog uređaja.");
-
+                    ShowError("Unesite oznaku naplatnog uređaja.");
                     return false;
                 }
 
-                if (string.IsNullOrWhiteSpace(
-                    CertificateName))
+                if (string.IsNullOrWhiteSpace(CertificateName))
                 {
-                    ShowError(
-                        "Odaberite certifikat za fiskalizaciju.");
-
+                    ShowError("Odaberite certifikat za fiskalizaciju.");
                     return false;
                 }
 
-                if (string.IsNullOrWhiteSpace(
-                    CertificatePassword))
+                if (string.IsNullOrWhiteSpace(CertificatePassword))
                 {
-                    ShowError(
-                        "Unesite zaporku certifikata.");
-
+                    ShowError("Unesite zaporku certifikata.");
                     return false;
                 }
             }
 
-
-            // =================================================
             // SRBIJA
-            // =================================================
 
-            if (OdabranaDrzava == Drzava.Srbija)
+            if (ShowSR)
             {
-                if (string.IsNullOrWhiteSpace(
-                    SrbijaPfrType))
+                if (string.IsNullOrWhiteSpace(SrbijaPfrType))
                 {
-                    ShowError(
-                        "Odaberite tip PFR-a.");
-
+                    ShowError("Odaberite tip PFR-a.");
                     return false;
                 }
 
-                if (string.IsNullOrWhiteSpace(
-                    SrbijaEnvironment))
+                if (string.IsNullOrWhiteSpace(SrbijaEnvironment))
                 {
-                    ShowError(
-                        "Odaberite PFR okruženje.");
-
+                    ShowError("Odaberite PFR okruženje.");
                     return false;
                 }
 
-
-                // =================================================
-                // SRBIJA - VPFR
-                // =================================================
-
-                if (string.Equals(
-                    SrbijaPfrType,
-                    "VPFR",
-                    StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(SrbijaPfrType, "VPFR", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (string.IsNullOrWhiteSpace(
-                        SrbijaVPFRUrl))
+                    if (string.IsNullOrWhiteSpace(SrbijaVPFRUrl))
                     {
-                        ShowError(
-                            "Unesite V-PFR URL.");
-
+                        ShowError("Unesite V-PFR URL.");
                         return false;
                     }
 
-                    if (string.IsNullOrWhiteSpace(
-                        SrbijaCertificateName))
+                    if (string.IsNullOrWhiteSpace(SrbijaCertificateName))
                     {
-                        ShowError(
-                            "Odaberite V-PFR certifikat.");
-
+                        ShowError("Odaberite V-PFR certifikat.");
                         return false;
                     }
 
-                    if (string.IsNullOrWhiteSpace(
-                        SrbijaCertificatePassword))
+                    if (string.IsNullOrWhiteSpace(SrbijaCertificatePassword))
                     {
-                        ShowError(
-                            "Unesite zaporku V-PFR certifikata.");
-
+                        ShowError("Unesite zaporku V-PFR certifikata.");
                         return false;
                     }
 
-                    if (string.IsNullOrWhiteSpace(
-                        SrbijaPAC))
+                    if (string.IsNullOrWhiteSpace(SrbijaPAC))
                     {
-                        ShowError(
-                            "Unesite PAC za V-PFR.");
-
+                        ShowError("Unesite PAC za V-PFR.");
                         return false;
                     }
 
-                    if (string.IsNullOrWhiteSpace(
-                        SrbijaAcceptLanguage))
+                    if (string.IsNullOrWhiteSpace(SrbijaAcceptLanguage))
                     {
-                        ShowError(
-                            "Odaberite jezik komunikacije.");
-
+                        ShowError("Odaberite jezik komunikacije.");
                         return false;
                     }
                 }
-
-
-                // =================================================
-                // SRBIJA - LPFR
-                // =================================================
-
-                else if (string.Equals(
-                    SrbijaPfrType,
-                    "LPFR",
-                    StringComparison.OrdinalIgnoreCase))
+                else if (string.Equals(SrbijaPfrType, "LPFR", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (string.IsNullOrWhiteSpace(
-                        SrbijaLPFRToken))
+                    if (string.IsNullOrWhiteSpace(SrbijaLPFRToken))
                     {
-                        ShowError(
-                            "Unesite L-PFR token.");
-
+                        ShowError("Unesite L-PFR token.");
                         return false;
                     }
 
-                    if (string.IsNullOrWhiteSpace(
-                        SrbijaLPFRUrl))
+                    if (string.IsNullOrWhiteSpace(SrbijaLPFRUrl))
                     {
-                        ShowError(
-                            "Unesite L-PFR URL.");
-
+                        ShowError("Unesite L-PFR URL.");
                         return false;
                     }
 
-                    if (string.IsNullOrWhiteSpace(
-                        SrbijaLPFRPin))
+                    if (string.IsNullOrWhiteSpace(SrbijaLPFRPin))
                     {
-                        ShowError(
-                            "Unesite L-PFR PIN.");
-
+                        ShowError("Unesite L-PFR PIN.");
                         return false;
                     }
 
-                    if (string.IsNullOrWhiteSpace(
-                        SrbijaLPFRJid))
+                    if (string.IsNullOrWhiteSpace(SrbijaLPFRJid))
                     {
-                        ShowError(
-                            "Unesite L-PFR JID.");
-
+                        ShowError("Unesite L-PFR JID.");
                         return false;
                     }
                 }
                 else
                 {
-                    ShowError(
-                        "Nepoznat tip PFR-a.");
-
+                    ShowError("Nepoznat tip PFR-a.");
                     return false;
                 }
             }
 
-
-            // =================================================
             // APLIKACIJA
-            // =================================================
 
             if (string.IsNullOrWhiteSpace(POSPrinter))
             {
-                ShowError(
-                    "Printer za račune je obavezan podatak.\n\n" +
-                    "Odaberite printer za račune prije spremanja postavki.");
-
+                ShowError("Printer za račune je obavezan podatak.\n\n" +
+                          "Odaberite printer za račune prije spremanja postavki.");
                 return false;
             }
 
             if (string.IsNullOrWhiteSpace(BackupUrl))
             {
-                ShowError(
-                    "Odaberite direktorij za backup.");
-
+                ShowError("Odaberite direktorij za backup.");
                 return false;
             }
 
             if (!Directory.Exists(BackupUrl))
             {
-                ShowError(
-                    "Direktorij za backup ne postoji.\n\n" +
-                    BackupUrl);
-
+                ShowError("Direktorij za backup ne postoji.\n\n" + BackupUrl);
                 return false;
             }
 
             if (string.IsNullOrWhiteSpace(DbPath))
             {
-                ShowError(
-                    "Odaberite bazu podataka.");
-
+                ShowError("Odaberite bazu podataka.");
                 return false;
             }
 
@@ -3455,27 +3270,22 @@ namespace Caupo.ViewModels
         {
             try
             {
-                using var db =
-                    new AppDbContext();
+                using var db = new AppDbContext();
 
-                var lista =
-                    await db.Radnici
-                        .AsNoTracking()
-                        .OrderBy(x => x.IdRadnika)
-                        .ToListAsync();
+                int? selectedId = SelectedRadnik?.IdRadnika;
 
-                Radnici =
-                    new ObservableCollection<TblRadnici>(
-                        lista);
+                var lista = await db.Radnici.AsNoTracking()
+                    .OrderByDescending(x => x.Aktivan)
+                    .ThenBy(x => x.IdRadnika)
+                    .ToListAsync();
+
+                Radnici = new ObservableCollection<TblRadnici>(lista);
+                SelectedRadnik = Radnici.FirstOrDefault(x => x.IdRadnika == selectedId);
             }
             catch (Exception ex)
             {
-                Debug.WriteLine(
-                    $"[Settings] LoadRadniciAsync: {ex}");
-
-                ShowError(
-                    "Greška pri učitavanju radnika:\n\n" +
-                    ex.Message);
+                Debug.WriteLine($"[Settings] LoadRadniciAsync: {ex}");
+                ShowError("Greška pri učitavanju radnika:\n\n" + ex.Message);
             }
         }
 
@@ -3573,129 +3383,116 @@ namespace Caupo.ViewModels
         }
 
 
-        private async Task OpenUpdateRadnik(
-            TblRadnici? radnik)
+        private async Task OpenUpdateRadnik(TblRadnici? radnik)
         {
             if (radnik == null)
             {
-                ShowError(
-                    "Odaberite radnika kojeg želite izmijeniti.");
-
+                ShowError("Odaberite radnika kojeg želite izmijeniti.");
                 return;
             }
 
-
             try
             {
-                var popup =
-                    new NewWorkerPopup(this);
+                SelectedRadnik = radnik;
 
-                popup.isUpdate = true;
+                var popup = new NewWorkerPopup(this)
+                {
+                    isUpdate = true,
+                    DataContext = this
+                };
 
-                popup.DataContext =
-                    this;
-
-
-                popup.PopupTitle.Text =
-                    "Izmijeni radnika";
-
-
-                popup.lblid.Content =
-                    radnik.IdRadnika.ToString();
-
-                popup.txtRadnik.Text =
-                    radnik.Radnik ?? string.Empty;
-
-                popup.txtLozinka.Text =
-                    radnik.Lozinka ?? string.Empty;
-
+                popup.PopupTitle.Text = "Izmijeni radnika";
+                popup.lblid.Content = radnik.IdRadnika;
+                popup.txtRadnik.Text = radnik.Radnik ?? string.Empty;
+                popup.txtLozinka.Text = radnik.Lozinka ?? string.Empty;
 
                 foreach (var item in popup.cmbDozvole.Items)
                 {
                     if (item is ComboBoxItem comboItem &&
-                       string.Equals(
-                           comboItem.Content?.ToString(),
-                           radnik.Dozvole,
-                           StringComparison.OrdinalIgnoreCase))
+                        string.Equals(comboItem.Content?.ToString(), radnik.Dozvole, StringComparison.OrdinalIgnoreCase))
                     {
-                        popup.cmbDozvole.SelectedItem =
-                            comboItem;
-
+                        popup.cmbDozvole.SelectedItem = comboItem;
                         break;
                     }
                 }
 
-
                 popup.ShowDialog();
-
                 await Task.CompletedTask;
             }
             catch (Exception ex)
             {
-                ShowError(
-                    "Greška pri izmjeni radnika:\n\n" +
-                    ex.Message);
+                ShowError("Greška pri izmjeni radnika:\n\n" + ex.Message);
             }
         }
 
 
-        private async Task DeleteRadnik(
-            TblRadnici? radnik)
+        private async Task PromijeniStatusRadnikaAsync(TblRadnici? radnik)
         {
             if (radnik == null)
             {
-                ShowError(
-                    "Odaberite radnika kojeg želite obrisati.");
-
+                ShowError("Odaberite radnika.");
                 return;
             }
 
+            bool aktivirati = !radnik.Aktivan;
+
+            if (!aktivirati && Globals.ulogovaniKorisnik?.IdRadnika == radnik.IdRadnika)
+            {
+                ShowError("Ne možete deaktivirati trenutno prijavljenog radnika.");
+                return;
+            }
 
             try
             {
-                var popup =
-                    new YesNoPopup();
+                var popup = new YesNoPopup
+                {
+                    PopupTitle = aktivirati ? "Aktivacija radnika" : "Deaktivacija radnika",
+                    PopupMessage = aktivirati
+                        ? $"Želite li aktivirati radnika:\n\n{radnik.Radnik}?"
+                        : $"Želite li deaktivirati radnika:\n\n{radnik.Radnik}?",
+                    ConfirmText = "DA",
+                    CancelText = "NE"
+                };
 
-                popup.MessageTitle.Text =
-                    "Brisanje radnika";
-
-                popup.MessageText.Text =
-                    $"Želite li obrisati radnika:\n\n{radnik.Radnik}?";
-
-
-                popup.ShowDialog();
-
-
-                if (popup.Kliknuo != "Da")
+                if (popup.ShowDialog() != true)
                     return;
 
+                using var db = new AppDbContext();
+                await using var transaction = await db.Database.BeginTransactionAsync();
 
-                using var db =
-                    new AppDbContext();
-
-
-                var existing =
-                    await db.Radnici
-                        .FirstOrDefaultAsync(
-                            x =>
-                                x.IdRadnika ==
-                                radnik.IdRadnika);
+                var existing = await db.Radnici.FirstOrDefaultAsync(x => x.IdRadnika == radnik.IdRadnika);
 
                 if (existing == null)
+                {
+                    ShowError("Radnik nije pronađen.");
                     return;
+                }
 
+                if (!aktivirati)
+                {
+                    string idRadnika = existing.IdRadnika.ToString();
 
-                db.Radnici.Remove(existing);
+                    bool imaNarudzbe = await db.NarudzbeStavke
+                        .AnyAsync(x => x.Konobar == idRadnika);
+
+                    if (imaNarudzbe)
+                    {
+                        await transaction.RollbackAsync();
+                        ShowError("Radnik ima otvorene narudžbe.\n\nPrije deaktivacije završite ili prenesite njegove narudžbe.");
+                        return;
+                    }
+                }
+
+                existing.Aktivan = aktivirati;
 
                 await db.SaveChangesAsync();
+                await transaction.CommitAsync();
 
                 await LoadRadniciAsync();
             }
             catch (Exception ex)
             {
-                ShowError(
-                    "Greška pri brisanju radnika:\n\n" +
-                    ex.Message);
+                ShowError("Greška pri promjeni statusa radnika:\n\n" + ex.Message);
             }
         }
 

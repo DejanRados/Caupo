@@ -310,9 +310,9 @@
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
 
-                            <TextBlock Text="Artikli" Style="{DynamicResource UlazSectionTitle}"/>
+                            <TextBlock Text="Artikli" Style="{DynamicResource UlazSectionTitle}" Foreground="{DynamicResource GlobalFontColor}"/>
 
-                            <TextBlock Grid.Column="1" Text="Tap za dodavanje"
+                            <TextBlock Grid.Column="1" Text="Tap za dodavanje "
                                        FontSize="12" Opacity="0.65"
                                        Foreground="{DynamicResource GlobalFontColor}"
                                        VerticalAlignment="Center"/>

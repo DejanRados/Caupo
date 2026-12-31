@@ -11,7 +11,21 @@ namespace Caupo.Services
 {
     public static class OrdersService
     {
-        public static string LayoutPath => Path.GetFullPath("buttons.json");
+        private static readonly object LayoutInitializationGate = new();
+
+        public static string LayoutPath
+        {
+            get
+            {
+                if (string.IsNullOrWhiteSpace(Globals.CurrentDbPath))
+                    throw new InvalidOperationException("Putanja baze podataka nije definisana.");
+
+                string directory = Path.GetDirectoryName(Path.GetFullPath(Globals.CurrentDbPath))
+                    ?? throw new InvalidOperationException("Folder baze podataka nije definisan.");
+
+                return Path.Combine(directory, "buttons.json");
+            }
+        }
 
         public sealed class CanvasTabInfo
         {
@@ -59,9 +73,61 @@ namespace Caupo.Services
 
         public static List<CanvasTabInfo>? LoadLayout()
         {
+            string filePath = LayoutPath;
+
+            if (CashRegisterConfigurationService.IsMainCashRegister && !File.Exists(filePath))
+            {
+                lock (LayoutInitializationGate)
+                {
+                    if (!File.Exists(filePath))
+                    {
+                        string oldPath = Path.GetFullPath("buttons.json");
+                        string tempPath = filePath + ".init.tmp";
+
+                        try
+                        {
+                            if (File.Exists(oldPath))
+                            {
+                                File.Copy(oldPath, tempPath, true);
+                                Debug.WriteLine($"[ORDERS] Kopiranje postojećeg rasporeda: {oldPath}");
+                            }
+                            else
+                            {
+                                var defaultLayout = new List<CanvasTabInfo>
+                                {
+                                    new CanvasTabInfo
+                                    {
+                                        TabHeader = "Sala 1",
+                                        Name = $"sala_{Guid.NewGuid():N}",
+                                        Buttons = []
+                                    }
+                                };
+
+                                string json = JsonSerializer.Serialize(defaultLayout,
+                                    new JsonSerializerOptions { WriteIndented = true });
+
+                                File.WriteAllText(tempPath, json);
+                            }
+
+                            File.Move(tempPath, filePath);
+
+                            Debug.WriteLine($"[ORDERS] Zajednički raspored spremljen: {filePath}");
+
+                            _ = MobileUpdatesService.NotifyLayoutChangedAsync();
+                        }
+                        finally
+                        {
+                            if (File.Exists(tempPath))
+                                File.Delete(tempPath);
+                        }
+                    }
+                }
+            }
+
             try
             {
-                using var stream = new FileStream(LayoutPath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+
                 return JsonSerializer.Deserialize<List<CanvasTabInfo>>(stream) ?? [];
             }
             catch (FileNotFoundException)
@@ -150,6 +216,9 @@ namespace Caupo.Services
         {
             await using var db = new AppDbContext();
             await using var transaction = await db.Database.BeginTransactionAsync();
+
+            if (!await db.Radnici.AnyAsync(x => x.IdRadnika == idRadnika && x.Aktivan))
+                return null;
 
             var postojeceStavke = await db.NarudzbeStavke.AsNoTracking()
                 .Where(x => x.IdNarudzbe == idStola && x.Sala == sala)
@@ -274,7 +343,7 @@ namespace Caupo.Services
             await using var db = new AppDbContext();
             await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
-            if (!await db.Radnici.AnyAsync(x => x.IdRadnika == idRadnika, cancellationToken))
+            if (!await db.Radnici.AnyAsync(x => x.Aktivan && x.IdRadnika == idRadnika, cancellationToken))
                 return new(OrderChangeStatus.Forbidden, "Konobar više nije dostupan.");
 
             var sourceStavke = await db.NarudzbeStavke
@@ -306,7 +375,7 @@ namespace Caupo.Services
                 if (targetStavke.Any(x => x.Konobar != noviKonobar))
                     return new(OrderChangeStatus.Conflict, "Konobar ciljnog stola je u međuvremenu promijenjen.");
 
-                if (!await db.Radnici.AnyAsync(x => x.IdRadnika == targetWaiterId.Value, cancellationToken))
+                if (!await db.Radnici.AnyAsync(x => x.Aktivan && x.IdRadnika == targetWaiterId.Value, cancellationToken))
                     return new(OrderChangeStatus.NotFound, "Konobar ciljnog stola više nije dostupan.");
 
                 if (approvedSourceSnapshot != null && approvedTargetSnapshot != null)
@@ -323,8 +392,8 @@ namespace Caupo.Services
 
                     string pin = targetPin.Trim();
 
-                    bool valid = await db.Radnici.AnyAsync(
-                        x => x.IdRadnika == targetWaiterId.Value && x.Lozinka == pin, cancellationToken);
+                    bool valid = await db.Radnici.AnyAsync(x =>
+                        x.Aktivan && x.IdRadnika == targetWaiterId.Value && x.Lozinka == pin, cancellationToken);
 
                     if (!valid)
                         return new(OrderChangeStatus.Forbidden, "Pogrešan PIN konobara ciljnog stola.");
@@ -347,7 +416,8 @@ namespace Caupo.Services
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
 
-            _ = MobileUpdatesService.NotifyOrdersChangedAsync(new MobileUpdatesService.OrderTableKey(sourceSala, sourceIdStola),
+            _ = MobileUpdatesService.NotifyOrdersChangedAsync(
+                new MobileUpdatesService.OrderTableKey(sourceSala, sourceIdStola),
                 new MobileUpdatesService.OrderTableKey(targetSala, targetIdStola));
 
             DatabaseBackupService.StartBackup(Globals.CurrentDbPath);
@@ -388,7 +458,7 @@ namespace Caupo.Services
             await using var db = new AppDbContext();
             await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
-            if (!await db.Radnici.AnyAsync(x => x.IdRadnika == idRadnika, cancellationToken))
+            if (!await db.Radnici.AnyAsync(x => x.Aktivan && x.IdRadnika == idRadnika, cancellationToken))
                 return new(OrderChangeStatus.Forbidden, "Konobar više nije dostupan.");
 
             var stavke = await db.NarudzbeStavke
@@ -405,7 +475,8 @@ namespace Caupo.Services
                 (stavke.Any(x => x.Konobar != idRadnika.ToString()) || OrderSnapshot(stavke) != approvedSnapshot))
                 return new(OrderChangeStatus.Conflict, "Narudžba je u međuvremenu promijenjena. Pošaljite novi zahtjev.");
 
-            var targetQuery = db.Radnici.AsNoTracking().Where(x => x.IdRadnika == targetWaiterId);
+            var targetQuery = db.Radnici.AsNoTracking()
+                .Where(x => x.Aktivan && x.IdRadnika == targetWaiterId);
 
             if (approvedSnapshot == null)
             {

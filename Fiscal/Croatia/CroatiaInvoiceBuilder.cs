@@ -22,8 +22,8 @@ namespace Caupo.Fiscal.Croatia
             _taxCalculator = new CroatiaTaxCalculator(settings);
         }
 
-        public async Task<CroatiaBuiltInvoice> BuildAsync(FiscalRequest request, int localReceiptNumber,
-            CancellationToken cancellationToken = default)
+        public async Task<CroatiaBuiltInvoice> BuildAsync(
+            FiscalRequest request, int localReceiptNumber, CancellationToken cancellationToken = default)
         {
             if (request == null)
                 throw new ArgumentNullException(nameof(request));
@@ -34,11 +34,16 @@ namespace Caupo.Fiscal.Croatia
             FiscalBuyer? buyer = PrepareBuyer(request.Buyer, request.PaymentType);
 
             DateTime issueDateTime = DateTime.Now;
+            bool isVatRegistered = _settings.IsVatRegistered;
 
-            var taxes = await _taxCalculator.CalculateAsync(request.Items, cancellationToken);
+            var taxes = await _taxCalculator.CalculateAsync(
+                request.Items, _settings.ConsumptionTaxRate, isVatRegistered, cancellationToken);
 
-            var vat = taxes.Where(x => !x.IsConsumptionTax).Select(CroatiaTaxCalculator.ToMaesTax).ToArray();
-            var consumptionTax = taxes.Where(x => x.IsConsumptionTax).Select(CroatiaTaxCalculator.ToMaesTax).ToArray();
+            var vat = taxes.Where(x => !x.IsConsumptionTax)
+                .Select(CroatiaTaxCalculator.ToMaesTax).ToArray();
+
+            var consumptionTax = taxes.Where(x => x.IsConsumptionTax)
+                .Select(CroatiaTaxCalculator.ToMaesTax).ToArray();
 
             OznakaSlijednostiType sequence =
                 string.Equals(_settings.SequenceSetting, "Poslovni prostor", StringComparison.OrdinalIgnoreCase) ||
@@ -53,16 +58,15 @@ namespace Caupo.Fiscal.Croatia
                     OznPosPr = _settings.BusinessPremise,
                     OznNapUr = _settings.CashRegister
                 },
-
                 DatVrijeme = issueDateTime.ToString(DateFormatLong, CultureInfo.InvariantCulture),
                 IznosUkupno = request.TotalAmount.ToString("F2", CultureInfo.InvariantCulture),
                 NakDost = false,
                 Oib = _settings.Oib,
                 OibOper = request.Cashier.IdentificationNumber ?? string.Empty,
                 OznSlijed = sequence,
-                Pdv = vat.Length > 0 ? vat : null,
+                Pdv = isVatRegistered && vat.Length > 0 ? vat : null,
                 Pnp = consumptionTax.Length > 0 ? consumptionTax : null,
-                USustPdv = _settings.IsVatRegistered,
+                USustPdv = isVatRegistered,
                 NacinPlac = CroatiaPaymentMapper.ToMaes(request.PaymentType),
                 OibPrimateljaRacuna = buyer?.TaxId
             };
@@ -99,10 +103,12 @@ namespace Caupo.Fiscal.Croatia
 
             FiscalBuyer? buyer = FiscalBuyer.FromReceipt(originalReceipt);
 
+            bool isVatRegistered = _settings.IsVatRegistered;
             decimal pnpRate = originalReceipt.PorezNaPotrosnjuStopa ?? 0m;
 
             IReadOnlyList<CroatiaTaxSummary> originalTaxes =
-                await _taxCalculator.CalculateFromStoredItemsAsync(originalItems, pnpRate, cancellationToken);
+                await _taxCalculator.CalculateFromStoredItemsAsync(
+                    originalItems, pnpRate, isVatRegistered, cancellationToken);
 
             IReadOnlyList<CroatiaTaxSummary> stornoTaxes = originalTaxes
                 .Select(x => new CroatiaTaxSummary
@@ -111,11 +117,13 @@ namespace Caupo.Fiscal.Croatia
                     IsConsumptionTax = x.IsConsumptionTax,
                     BaseAmount = -Math.Abs(x.BaseAmount),
                     TaxAmount = -Math.Abs(x.TaxAmount)
-                })
-                .ToList();
+                }).ToList();
 
-            var vat = stornoTaxes.Where(x => !x.IsConsumptionTax).Select(CroatiaTaxCalculator.ToMaesTax).ToArray();
-            var consumptionTax = stornoTaxes.Where(x => x.IsConsumptionTax).Select(CroatiaTaxCalculator.ToMaesTax).ToArray();
+            var vat = stornoTaxes.Where(x => !x.IsConsumptionTax)
+                .Select(CroatiaTaxCalculator.ToMaesTax).ToArray();
+
+            var consumptionTax = stornoTaxes.Where(x => x.IsConsumptionTax)
+                .Select(CroatiaTaxCalculator.ToMaesTax).ToArray();
 
             OznakaSlijednostiType sequence =
                 string.Equals(_settings.SequenceSetting, "Poslovni prostor", StringComparison.OrdinalIgnoreCase) ||
@@ -135,16 +143,15 @@ namespace Caupo.Fiscal.Croatia
                     OznPosPr = _settings.BusinessPremise,
                     OznNapUr = _settings.CashRegister
                 },
-
                 DatVrijeme = issueDateTime.ToString(DateFormatLong, CultureInfo.InvariantCulture),
                 IznosUkupno = stornoTotal.ToString("F2", CultureInfo.InvariantCulture),
                 NakDost = false,
                 Oib = _settings.Oib,
                 OibOper = workerOib,
                 OznSlijed = sequence,
-                Pdv = vat.Length > 0 ? vat : null,
+                Pdv = isVatRegistered && vat.Length > 0 ? vat : null,
                 Pnp = consumptionTax.Length > 0 ? consumptionTax : null,
-                USustPdv = _settings.IsVatRegistered,
+                USustPdv = isVatRegistered,
                 NacinPlac = CroatiaPaymentMapper.ToMaes((FiscalPaymentType)originalReceipt.NacinPlacanja),
                 OibPrimateljaRacuna = buyer?.TaxId
             };
@@ -209,6 +216,7 @@ namespace Caupo.Fiscal.Croatia
             }
 
             bool isStorno = string.Equals(receipt.TipRacuna, "Storno", StringComparison.OrdinalIgnoreCase);
+            bool isVatRegistered = _settings.IsVatRegistered;
 
             decimal pnpRate = receipt.PorezNaPotrosnjuStopa ?? 0m;
 
@@ -231,7 +239,8 @@ namespace Caupo.Fiscal.Croatia
                 }).ToList();
 
                 IReadOnlyList<CroatiaTaxSummary> positiveTaxes =
-                    await _taxCalculator.CalculateFromStoredItemsAsync(positiveItems, pnpRate, cancellationToken);
+                    await _taxCalculator.CalculateFromStoredItemsAsync(
+                        positiveItems, pnpRate, isVatRegistered, cancellationToken);
 
                 taxes = positiveTaxes.Select(x => new CroatiaTaxSummary
                 {
@@ -243,11 +252,15 @@ namespace Caupo.Fiscal.Croatia
             }
             else
             {
-                taxes = await _taxCalculator.CalculateFromStoredItemsAsync(items, pnpRate, cancellationToken);
+                taxes = await _taxCalculator.CalculateFromStoredItemsAsync(
+                    items, pnpRate, isVatRegistered, cancellationToken);
             }
 
-            var vat = taxes.Where(x => !x.IsConsumptionTax).Select(CroatiaTaxCalculator.ToMaesTax).ToArray();
-            var consumptionTax = taxes.Where(x => x.IsConsumptionTax).Select(CroatiaTaxCalculator.ToMaesTax).ToArray();
+            var vat = taxes.Where(x => !x.IsConsumptionTax)
+                .Select(CroatiaTaxCalculator.ToMaesTax).ToArray();
+
+            var consumptionTax = taxes.Where(x => x.IsConsumptionTax)
+                .Select(CroatiaTaxCalculator.ToMaesTax).ToArray();
 
             OznakaSlijednostiType sequence =
                 string.Equals(_settings.SequenceSetting, "Poslovni prostor", StringComparison.OrdinalIgnoreCase) ||
@@ -267,16 +280,15 @@ namespace Caupo.Fiscal.Croatia
                     OznPosPr = numberParts[1],
                     OznNapUr = numberParts[2]
                 },
-
                 DatVrijeme = receipt.Datum.ToString(DateFormatLong, CultureInfo.InvariantCulture),
                 IznosUkupno = totalAmount.ToString("F2", CultureInfo.InvariantCulture),
                 NakDost = true,
                 Oib = _settings.Oib,
                 OibOper = worker.IB,
                 OznSlijed = sequence,
-                Pdv = vat.Length > 0 ? vat : null,
+                Pdv = isVatRegistered && vat.Length > 0 ? vat : null,
                 Pnp = consumptionTax.Length > 0 ? consumptionTax : null,
-                USustPdv = _settings.IsVatRegistered,
+                USustPdv = isVatRegistered,
                 NacinPlac = CroatiaPaymentMapper.ToMaes((FiscalPaymentType)receipt.NacinPlacanja),
                 ZastKod = receipt.Zki,
                 OibPrimateljaRacuna = buyer?.TaxId

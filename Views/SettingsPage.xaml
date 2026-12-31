@@ -238,7 +238,7 @@
                                         <RowDefinition Height="42"/>
                                         <RowDefinition Height="42"/>
                                         <RowDefinition Height="42"/>
-                                        <RowDefinition Height="42"/>
+                                        <RowDefinition Height="Auto"/>
                                         <RowDefinition Height="42"/>
                                         <RowDefinition Height="42"/>
                                     </Grid.RowDefinitions>
@@ -250,11 +250,8 @@
                                          Style="{DynamicResource TextBoxCustom}"
                                          Foreground="{DynamicResource GlobalFontColor}"
                                          Background="Transparent"
-                                         Grid.Row="0"
-                                         Grid.Column="1"
-                                         Margin="9,5"
-                                         Height="30"
-                                         BorderThickness="0,0,0,1"/>
+                                         Grid.Row="0" Grid.Column="1"
+                                         Margin="9,5" Height="30" BorderThickness="0,0,0,1"/>
 
                                     <Label Content="Adresa" Style="{StaticResource SettingsLabel}" Grid.Row="1" Grid.Column="0"/>
 
@@ -263,11 +260,8 @@
                                          Style="{DynamicResource TextBoxCustom}"
                                          Foreground="{DynamicResource GlobalFontColor}"
                                          Background="Transparent"
-                                         Grid.Row="1"
-                                         Grid.Column="1"
-                                         Margin="9,5"
-                                         Height="30"
-                                         BorderThickness="0,0,0,1"/>
+                                         Grid.Row="1" Grid.Column="1"
+                                         Margin="9,5" Height="30" BorderThickness="0,0,0,1"/>
 
                                     <Label Content="Mjesto" Style="{StaticResource SettingsLabel}" Grid.Row="2" Grid.Column="0"/>
 
@@ -276,82 +270,66 @@
                                          Style="{DynamicResource TextBoxCustom}"
                                          Foreground="{DynamicResource GlobalFontColor}"
                                          Background="Transparent"
-                                         Grid.Row="2"
-                                         Grid.Column="1"
-                                         Margin="9,5"
-                                         Height="30"
-                                         BorderThickness="0,0,0,1"/>
+                                         Grid.Row="2" Grid.Column="1"
+                                         Margin="9,5" Height="30" BorderThickness="0,0,0,1"/>
 
-                                    <Label Content="JIB" Style="{StaticResource SettingsLabel}" Grid.Row="3" Grid.Column="0"/>
+                                    <Label Content="{Binding TaxIdLabel}" Style="{StaticResource SettingsLabel}" Grid.Row="3" Grid.Column="0"/>
 
                                     <TextBox x:Name="txtJIB"
                                          Text="{Binding JIB, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                          Style="{DynamicResource TextBoxCustom}"
                                          Foreground="{DynamicResource GlobalFontColor}"
                                          Background="Transparent"
-                                         Grid.Row="3"
-                                         Grid.Column="1"
-                                         Margin="9,5"
-                                         Height="30"
-                                         BorderThickness="0,0,0,1"/>
+                                         Grid.Row="3" Grid.Column="1"
+                                         Margin="9,5" Height="30" BorderThickness="0,0,0,1"/>
 
-                                    <Label Content="PDV" Style="{StaticResource SettingsLabel}" Grid.Row="4" Grid.Column="0"/>
+                                    <Label Content="PDV obveznik" Style="{StaticResource SettingsLabel}" Grid.Row="4" Grid.Column="0"/>
+
+                                    <ComboBox x:Name="cmbPDV"
+                                          SelectedIndex="{Binding PDVKorisnik, Mode=TwoWay}"
+                                          Foreground="{DynamicResource GlobalFontColor}"
+                                          Grid.Row="4" Grid.Column="1"
+                                          Margin="9,3" Width="150" Height="36"
+                                          HorizontalAlignment="Left" VerticalContentAlignment="Center">
+
+                                        <ComboBoxItem Content="NE"/>
+                                        <ComboBoxItem Content="DA"/>
+
+                                    </ComboBox>
+
+                                    <Label Content="PDV broj"
+                                           Style="{StaticResource SettingsLabel}"
+                                           Grid.Row="5" Grid.Column="0"
+                                           Visibility="{Binding CanEditPdvNumber, Converter={StaticResource BooleanToVisibilityConverter}}"/>
 
                                     <TextBox x:Name="txtPDV"
                                          Text="{Binding PDV, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                         IsEnabled="{Binding CanEditPdvNumber}"
+                                         Visibility="{Binding CanEditPdvNumber, Converter={StaticResource BooleanToVisibilityConverter}}"
                                          Style="{DynamicResource TextBoxCustom}"
                                          Foreground="{DynamicResource GlobalFontColor}"
                                          Background="Transparent"
-                                         Grid.Row="4"
-                                         Grid.Column="1"
-                                         Margin="9,5"
-                                         Height="30"
-                                         BorderThickness="0,0,0,1"/>
+                                         Grid.Row="5" Grid.Column="1"
+                                         Margin="9,6" Height="30" BorderThickness="0,0,0,1"/>
 
-                                    <Label Content="Email" Style="{StaticResource SettingsLabel}" Grid.Row="5" Grid.Column="0"/>
+                                    <Label Content="Email" Style="{StaticResource SettingsLabel}" Grid.Row="6" Grid.Column="0"/>
 
                                     <TextBox x:Name="txtEmail"
                                          Text="{Binding Email, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                          Style="{DynamicResource TextBoxCustom}"
                                          Foreground="{DynamicResource GlobalFontColor}"
                                          Background="Transparent"
-                                         Grid.Row="5"
-                                         Grid.Column="1"
-                                         Margin="9,5"
-                                         Height="30"
-                                         BorderThickness="0,0,0,1"/>
+                                         Grid.Row="6" Grid.Column="1"
+                                         Margin="9,5" Height="30" BorderThickness="0,0,0,1"/>
 
-                                    <Label Content="Žiroračun" Style="{StaticResource SettingsLabel}" Grid.Row="6" Grid.Column="0"/>
+                                    <Label Content="Žiroračun" Style="{StaticResource SettingsLabel}" Grid.Row="7" Grid.Column="0"/>
 
                                     <TextBox x:Name="txtZR"
                                          Text="{Binding ZR, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                          Style="{DynamicResource TextBoxCustom}"
                                          Foreground="{DynamicResource GlobalFontColor}"
                                          Background="Transparent"
-                                         Grid.Row="6"
-                                         Grid.Column="1"
-                                         Margin="9,5"
-                                         Height="30"
-                                         BorderThickness="0,0,0,1"/>
-
-                                    <Label Content="PDV obveznik" Style="{StaticResource SettingsLabel}" Grid.Row="7" Grid.Column="0"/>
-
-                                    <ComboBox x:Name="cmbPDV"
-                                          SelectedIndex="{Binding PDVKorisnik, Mode=TwoWay}"
-                                          Foreground="{DynamicResource GlobalFontColor}"
-                                          Grid.Row="7"
-                                          Grid.Column="1"
-                                          Margin="9,3"
-                                          Width="150"
-                                          Height="36"
-                                          HorizontalAlignment="Left"
-                                          VerticalContentAlignment="Center">
-
-                                        <ComboBoxItem Content="NE"/>
-                                        <ComboBoxItem Content="DA"/>
-
-                                    </ComboBox>
+                                         Grid.Row="7" Grid.Column="1"
+                                         Margin="9,5" Height="30" BorderThickness="0,0,0,1"/>
 
                                 </Grid>
 
@@ -2423,54 +2401,61 @@
 
                                         </DataGridTemplateColumn>
 
-                                        <DataGridTemplateColumn Header="Akcije" Width="120">
-
+                                        <DataGridTemplateColumn Header="Status" Width="*">
                                             <DataGridTemplateColumn.CellTemplate>
-
                                                 <DataTemplate>
+                                                    <TextBlock VerticalAlignment="Center" TextAlignment="Center"
+                       Foreground="{DynamicResource GlobalFontColor}">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Text" Value="Aktivan"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Aktivan}" Value="False">
+                                                                        <Setter Property="Text" Value="Neaktivan"/>
+                                                                        <Setter Property="Opacity" Value="0.6"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
 
-                                                    <StackPanel Orientation="Horizontal"
-                                                            HorizontalAlignment="Center"
-                                                            VerticalAlignment="Center">
+                                        <DataGridTemplateColumn Header="Akcije" Width="180">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center"
+                        VerticalAlignment="Center">
 
                                                         <Button Command="{Binding DataContext.UpdateCommand, RelativeSource={RelativeSource AncestorType={x:Type DataGrid}}}"
-                                                            CommandParameter="{Binding}"
-                                                            Style="{StaticResource SecondaryButtonStyle}"
-                                                            Width="55"
-                                                            Height="36"
-                                                            Margin="2"
-                                                            ToolTip="Izmijeni radnika">
-
-                                                            <TextBlock FontFamily="Segoe MDL2 Assets"
-                                                                   Text="&#xE70F;"
-                                                                   FontSize="17"
-                                                                   HorizontalAlignment="Center"
-                                                                   VerticalAlignment="Center"/>
-
+                        CommandParameter="{Binding}"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        Width="55" Height="36" Margin="2" Padding="5"
+                        ToolTip="Izmijeni radnika">
+                                                            <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE70F;"
+                               FontSize="17" HorizontalAlignment="Center"
+                               VerticalAlignment="Center"/>
                                                         </Button>
 
-                                                        <Button Command="{Binding DataContext.DeleteCommand, RelativeSource={RelativeSource AncestorType={x:Type DataGrid}}}"
-                                                            CommandParameter="{Binding}"
-                                                            Style="{StaticResource DestructiveButtonStyle}"
-                                                            Width="55"
-                                                            Height="36"
-                                                            Margin="2"
-                                                            ToolTip="Obriši radnika">
-
-                                                            <TextBlock FontFamily="pack://application:,,,/Assets/Fonts/#codicon"
-                                                                   Text="&#xEA81;"
-                                                                   FontSize="19"
-                                                                   HorizontalAlignment="Center"
-                                                                   VerticalAlignment="Center"/>
-
+                                                        <Button Command="{Binding DataContext.ChangeWorkerStatusCommand, RelativeSource={RelativeSource AncestorType={x:Type DataGrid}}}"
+                        CommandParameter="{Binding}"
+                        Width="110" Height="36" Margin="2" Padding="5,0">
+                                                            <Button.Style>
+                                                                <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
+                                                                    <Setter Property="Content" Value="Deaktiviraj"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding Aktivan}" Value="False">
+                                                                            <Setter Property="Content" Value="Aktiviraj"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Button.Style>
                                                         </Button>
 
                                                     </StackPanel>
-
                                                 </DataTemplate>
-
                                             </DataGridTemplateColumn.CellTemplate>
-
                                         </DataGridTemplateColumn>
 
                                     </DataGrid.Columns>

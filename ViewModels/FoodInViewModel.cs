@@ -1,5 +1,6 @@
 ﻿using Caupo.Data;
 using Caupo.Helpers;
+using Caupo.Properties;
 using Caupo.Services;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.EntityFrameworkCore;
@@ -216,21 +217,14 @@ namespace Caupo.ViewModels
 
             PrintStockInCommand = new RelayCommand(PrintCurrentStockIn);
 
-            DiscardChangesCommand = new AsyncRelayCommand(DiscardChangesAsync,
-                () => HasUnsavedChanges && !IsBusy);
+            DiscardChangesCommand = new AsyncRelayCommand(DiscardChangesAsync, () => HasUnsavedChanges && !IsBusy);
 
-            StockInItems.CollectionChanged += (_, _) =>
-                OnPropertyChanged(nameof(IznosRacuna));
+            StockInItems.CollectionChanged += (_, _) => OnPropertyChanged(nameof(IznosRacuna));
         }
 
         private static string HeaderFingerprint(TblUlazRepromaterijal x) =>
-            string.Join("|",
-                x.Datum.Ticks,
-                x.DatumFakture?.Ticks,
-                x.DatumDokumenta?.Ticks,
-                x.Dobavljac,
-                x.BrojFakture,
-                x.Locked);
+            string.Join("|", x.Datum.Ticks, x.DatumFakture?.Ticks,
+                x.DatumDokumenta?.Ticks, x.Dobavljac, x.BrojFakture, x.Locked);
 
         private bool CanLeaveCurrent() => !HasUnsavedChanges ||
             (ConfirmDiscardRequested?.Invoke("Postoje nespremljene promjene. Odbaciti ih?") ?? false);
@@ -241,7 +235,7 @@ namespace Caupo.ViewModels
         {
             await LoadArticlesAsync();
             await LoadSuppliersAsync();
-            await LoadFirmaAsync();
+            LoadFirma();
 
             _initialized = true;
         }
@@ -271,11 +265,21 @@ namespace Caupo.ViewModels
 
         public Task LoadStockInAsync(int brojulaza) => InitializeAsync(brojulaza);
 
-        public async Task LoadFirmaAsync()
+        private void LoadFirma()
         {
-            using var db = new AppDbContext();
-
-            Klijent = await db.Firma.AsNoTracking().FirstOrDefaultAsync() ?? new TblFirma();
+            Klijent = new TblFirma
+            {
+                NazivFirme = Settings.Default.Firma,
+                Adresa = Settings.Default.Adresa,
+                Grad = Settings.Default.Mjesto,
+                JIB = Settings.Default.JIB,
+                PDV = Settings.Default.PDV,
+                ZiroRacun = Settings.Default.ZR,
+                Telefon = Settings.Default.Telefon,
+                Email = Settings.Default.Email,
+                KontaktOsoba = Settings.Default.KontaktOsoba,
+                PostanskiBroj = Settings.Default.PostanskiBroj
+            };
 
             OnPropertyChanged(nameof(Klijent));
         }
@@ -418,8 +422,7 @@ namespace Caupo.ViewModels
                 string.IsNullOrEmpty(q) ||
                 x.BrojUlaza.ToString().Contains(q, StringComparison.OrdinalIgnoreCase) ||
                 x.Datum.ToString("dd.MM.yyyy").Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                Suppliers.Any(s =>
-                    s.IdDobavljaca.ToString() == x.Dobavljac &&
+                Suppliers.Any(s => s.IdDobavljaca.ToString() == x.Dobavljac &&
                     (s.Dobavljac?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false)))
                 .ToList();
 
@@ -461,8 +464,7 @@ namespace Caupo.ViewModels
             {
                 using var db = new AppDbContext();
 
-                int broj = (await db.UlazRepromaterijal.MaxAsync(
-                    x => (int?)x.BrojUlaza) ?? 0) + 1;
+                int broj = (await db.UlazRepromaterijal.MaxAsync(x => (int?)x.BrojUlaza) ?? 0) + 1;
 
                 await LoadStockInCoreAsync(0);
 
@@ -477,14 +479,13 @@ namespace Caupo.ViewModels
                 };
 
                 StockIn.Add(row);
-
                 FilterItems(SearchText);
 
                 SelectedStockIn = row;
 
                 StockInItems.Clear();
-
                 SelectedStockInItem = null;
+
                 HasUnsavedChanges = true;
             }
             catch (Exception ex)
@@ -552,8 +553,7 @@ namespace Caupo.ViewModels
             HasUnsavedChanges = true;
         }
 
-        public void UpdateStockInItem(TblUlazRepromaterijalStavka row,
-            decimal price, decimal quantity, decimal discount)
+        public void UpdateStockInItem(TblUlazRepromaterijalStavka row, decimal price, decimal quantity, decimal discount)
         {
             if (!CanEdit || !StockInItems.Contains(row) ||
                 !ValidateItem(price, quantity, discount))
@@ -568,8 +568,7 @@ namespace Caupo.ViewModels
             HasUnsavedChanges = true;
         }
 
-        private static void ApplyItemValues(TblUlazRepromaterijalStavka row,
-            decimal price, decimal quantity, decimal discount)
+        private static void ApplyItemValues(TblUlazRepromaterijalStavka row, decimal price, decimal quantity, decimal discount)
         {
             row.Kolicina = quantity;
             row.Rabat = discount;
@@ -611,6 +610,12 @@ namespace Caupo.ViewModels
 
             var edited = SelectedStockIn;
 
+            if (StockInItems.Count == 0)
+            {
+                OnErrorOccurred("Ulaz ne sadrži stavke.");
+                return;
+            }
+
             if (SelectedSupplier == null)
             {
                 OnErrorOccurred("Odaberite dobavljača.");
@@ -629,6 +634,12 @@ namespace Caupo.ViewModels
                 return;
             }
 
+            if (!edited.DatumDokumenta.HasValue)
+            {
+                OnErrorOccurred("Unesite datum izrade dokumenta.");
+                return;
+            }
+
             if (StockInItems.Any(x => x.Kolicina <= 0m))
             {
                 OnErrorOccurred("Sve stavke moraju imati količinu veću od nule.");
@@ -636,13 +647,11 @@ namespace Caupo.ViewModels
             }
 
             IsBusy = true;
-
             bool ulazSpremljen = false;
 
             try
             {
                 using var db = new AppDbContext();
-
                 await using var transaction = await db.Database.BeginTransactionAsync();
 
                 TblUlazRepromaterijal? existing = null;
@@ -665,8 +674,7 @@ namespace Caupo.ViewModels
 
                 if (existing == null)
                 {
-                    broj = (await db.UlazRepromaterijal.MaxAsync(
-                        x => (int?)x.BrojUlaza) ?? 0) + 1;
+                    broj = (await db.UlazRepromaterijal.MaxAsync(x => (int?)x.BrojUlaza) ?? 0) + 1;
 
                     existing = new TblUlazRepromaterijal
                     {
@@ -684,7 +692,7 @@ namespace Caupo.ViewModels
 
                 existing.Datum = edited.Datum;
                 existing.DatumFakture = edited.DatumFakture.Value.Date;
-                existing.DatumDokumenta = edited.DatumDokumenta?.Date;
+                existing.DatumDokumenta = edited.DatumDokumenta.Value.Date;
                 existing.Dobavljac = edited.Dobavljac;
                 existing.BrojFakture = edited.BrojFakture.Trim();
                 existing.Locked = edited.Locked;
@@ -712,7 +720,6 @@ namespace Caupo.ViewModels
                     else
                     {
                         target = new TblUlazRepromaterijalStavka();
-
                         db.UlazRepromaterijalStavka.Add(target);
                     }
 
@@ -743,12 +750,6 @@ namespace Caupo.ViewModels
                     kontrola.DatumPromjeneStanja = datumPromjene;
                 }
 
-                if (!edited.DatumDokumenta.HasValue)
-                {
-                    OnErrorOccurred("Unesite datum izrade dokumenta.");
-                    return;
-                }
-
                 await db.SaveChangesAsync();
                 await transaction.CommitAsync();
 
@@ -758,7 +759,6 @@ namespace Caupo.ViewModels
                 using (var knjigaDb = new AppDbContext())
                 {
                     var knjigaService = new KnjigaKuhinjeService(knjigaDb);
-
                     await knjigaService.SinhronizujDoDanasAsync();
                 }
 
@@ -785,9 +785,7 @@ namespace Caupo.ViewModels
         {
             if (SelectedStockIn == null || !CanLeaveCurrent()) return;
 
-            int broj = SelectedStockIn.IdUlaza == 0
-                ? 0
-                : SelectedStockIn.BrojUlaza;
+            int broj = SelectedStockIn.IdUlaza == 0 ? 0 : SelectedStockIn.BrojUlaza;
 
             IsBusy = true;
 
@@ -839,8 +837,7 @@ namespace Caupo.ViewModels
                 return;
             }
 
-            if (!SelectedStockIn.DatumFakture.HasValue ||
-                !SelectedStockIn.DatumDokumenta.HasValue)
+            if (!SelectedStockIn.DatumFakture.HasValue || !SelectedStockIn.DatumDokumenta.HasValue)
             {
                 OnErrorOccurred("Unesite datume fakture i izrade dokumenta, pa spremite ulaz.");
                 return;
@@ -865,8 +862,7 @@ namespace Caupo.ViewModels
             OnErrorOccurred(message + Environment.NewLine + ex.Message);
         }
 
-        protected virtual void OnErrorOccurred(string? message) =>
-            ErrorOccurred?.Invoke(this, message);
+        protected virtual void OnErrorOccurred(string? message) => ErrorOccurred?.Invoke(this, message);
 
         protected virtual void OnPropertyChanged([CallerMemberName] string? name = null) =>
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));

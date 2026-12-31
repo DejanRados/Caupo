@@ -111,24 +111,26 @@ namespace Caupo.Server
 
             if (sankStavke.Count > 0)
             {
-                if (string.IsNullOrWhiteSpace(Properties.Settings.Default.SankPrinter))
+                try
                 {
-                    warnings.Add("Štampač za šank nije podešen.");
-                }
-                else
-                {
-                    try
-                    {
-                        var printer = new BlokPrinter(sankStavke, "Sank", "Kasa", "Kasa", radnik.Radnik);
-                        await printer.Print();
+                    bool printerConfigured = !string.IsNullOrWhiteSpace(Properties.Settings.Default.SankPrinter);
 
+                    var printer = new BlokPrinter(sankStavke, "Sank", "Kasa", "Kasa", radnik.Radnik);
+                    await printer.Print();
+
+                    if (printerConfigured)
+                    {
                         sankProcessed = true;
                     }
-                    catch (Exception ex)
+                    else
                     {
-                        AuditLogService.WriteTechnical("[HTTP BLOK] Greška pri obradi bloka za šank.", ex);
-                        warnings.Add("Blok za šank nije u potpunosti obrađen.");
+                        warnings.Add("Šank blok je spremljen, ali štampač za šank nije podešen.");
                     }
+                }
+                catch (Exception ex)
+                {
+                    AuditLogService.WriteTechnical("[HTTP BLOK] Greška pri obradi bloka za šank.", ex);
+                    warnings.Add("Blok za šank nije u potpunosti obrađen.");
                 }
             }
 

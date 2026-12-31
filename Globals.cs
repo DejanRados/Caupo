@@ -1,5 +1,4 @@
-﻿
-using static Caupo.Data.DatabaseTables;
+﻿using static Caupo.Data.DatabaseTables;
 
 namespace Caupo
 {
@@ -23,6 +22,16 @@ namespace Caupo
         }
 
         public static bool treba_blok_za_kuhinju = false;
+
         public static string CurrentDbPath { get; set; } = Properties.Settings.Default.DbPath;
+
+        public static string Valuta => Properties.Settings.Default.Country switch
+        {
+            "FederacijaBiH" => "KM",
+            "RepublikaSrpska" => "KM",
+            "Srbija" => "RSD",
+            "Hrvatska" => "EUR",
+            _ => string.Empty
+        };
     }
 }

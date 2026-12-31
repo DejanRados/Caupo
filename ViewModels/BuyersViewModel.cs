@@ -1,5 +1,6 @@
 ﻿using Caupo.Data;
 using Caupo.Models;
+using Caupo.Properties;
 using Caupo.Views;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.EntityFrameworkCore;
@@ -21,63 +22,71 @@ namespace Caupo.ViewModels
 {
     public partial class BuyersViewModel : INotifyPropertyChanged
     {
-        public ObservableCollection<DatabaseTables.TblKupci> Buyers { get; set; } = new();
-        public ObservableCollection<DatabaseTables.TblRacuni> Receipts { get; set; } = new();
-        public ObservableCollection<DatabaseTables.TblRacunStavka> ReceiptItems { get; set; } = new();
+        public ObservableCollection<TblKupci> Buyers { get; set; } = new();
+        public ObservableCollection<TblRacuni> Receipts { get; set; } = new();
+        public ObservableCollection<TblRacunStavka> ReceiptItems { get; set; } = new();
 
-        private DatabaseTables.TblRacuni? _selectedReceipt;
+        public decimal UkupanPromet => Receipts
+            .Where(x => !string.Equals(x.Reklamiran, "DA", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(x.TipRacuna, "Storno", StringComparison.OrdinalIgnoreCase))
+            .Sum(x => x.Iznos ?? 0m);
 
-        public DatabaseTables.TblRacuni? SelectedReceipt
+        private TblRacuni? _selectedReceipt;
+
+        public TblRacuni? SelectedReceipt
         {
             get => _selectedReceipt;
             set
             {
-                if (_selectedReceipt != value)
-                {
-                    _selectedReceipt = value;
-                    OnPropertyChanged(nameof(SelectedReceipt));
+                if (_selectedReceipt == value)
+                    return;
 
-                    ReceiptItems.Clear();
+                _selectedReceipt = value;
+                OnPropertyChanged();
 
-                    if (value != null)
-                        _ = LoadReceiptItemsAsync(value);
-                }
+                ReceiptItems.Clear();
+
+                if (value != null)
+                    _ = LoadReceiptItemsAsync(value);
             }
         }
 
-        private DatabaseTables.TblKupci? _selectedBuyer;
+        private TblKupci? _selectedBuyer;
 
-        public DatabaseTables.TblKupci? SelectedBuyer
+        public TblKupci? SelectedBuyer
         {
             get => _selectedBuyer;
             set
             {
-                if (_selectedBuyer != value)
-                {
-                    _selectedBuyer = value;
-                    OnPropertyChanged(nameof(SelectedBuyer));
+                if (_selectedBuyer == value)
+                    return;
 
-                    Receipts.Clear();
-                    SelectedReceipt = null;
+                _selectedBuyer = value;
+                OnPropertyChanged();
 
-                    if (value != null)
-                        _ = LoadReceiptsAsync(value);
+                SelectedReceipt = null;
+                Receipts.Clear();
+                ReceiptItems.Clear();
 
-                    EditBuyerCommand.NotifyCanExecuteChanged();
-                    DeleteBuyerCommand.NotifyCanExecuteChanged();
-                }
+                OnPropertyChanged(nameof(UkupanPromet));
+
+                EditBuyerCommand.NotifyCanExecuteChanged();
+                DeleteBuyerCommand.NotifyCanExecuteChanged();
+
+                if (value != null)
+                    _ = LoadReceiptsAsync(value);
             }
         }
 
-        private DatabaseTables.TblFirma? _firma;
+        private TblFirma? _firma;
 
-        public DatabaseTables.TblFirma? Firma
+        public TblFirma? Firma
         {
             get => _firma;
             set
             {
                 _firma = value;
-                OnPropertyChanged(nameof(Firma));
+                OnPropertyChanged();
             }
         }
 
@@ -89,7 +98,7 @@ namespace Caupo.ViewModels
             set
             {
                 buyersFilter = value;
-                OnPropertyChanged(nameof(BuyersFilter));
+                OnPropertyChanged();
                 OnPropertyChanged(nameof(SearchSuggestions));
             }
         }
@@ -100,7 +109,7 @@ namespace Caupo.ViewModels
             {
                 Title = buyer.Kupac ?? string.Empty,
                 Subtitle = buyer.Mjesto ?? string.Empty,
-                Detail = buyer.JIB?.ToString() ?? string.Empty,
+                Detail = buyer.JIB ?? string.Empty,
                 Item = buyer
             });
 
@@ -111,18 +120,18 @@ namespace Caupo.ViewModels
             get => _searchText;
             set
             {
-                if (_searchText != value)
-                {
-                    _searchText = value;
-                    OnPropertyChanged(nameof(SearchText));
-                    Debug.WriteLine("SearchText changed to: " + value);
-                    FilterItems(_searchText);
-                }
+                if (_searchText == value)
+                    return;
+
+                _searchText = value;
+                OnPropertyChanged();
+                FilterItems(value);
             }
         }
 
         public event Func<TblKupci?, TblKupci?>? OpenBuyerPopupRequested;
         public event Func<string, bool?>? ConfirmDeleteRequested;
+        public event EventHandler<string?>? ErrorOccurred;
 
         // ============================================================
         // NAVIGACIJA
@@ -132,6 +141,16 @@ namespace Caupo.ViewModels
         public IRelayCommand PreviousBuyerCommand { get; }
         public IRelayCommand NextBuyerCommand { get; }
         public IRelayCommand LastBuyerCommand { get; }
+
+        public BuyersViewModel()
+        {
+            FirstBuyerCommand = new RelayCommand(() => NavigateToBuyer(0));
+            PreviousBuyerCommand = new RelayCommand(() => NavigateBuyer(-1));
+            NextBuyerCommand = new RelayCommand(() => NavigateBuyer(1));
+            LastBuyerCommand = new RelayCommand(() => NavigateToBuyer(-1));
+
+            BuyersFilter = new ObservableCollection<TblKupci>();
+        }
 
         private void NavigateToBuyer(int position)
         {
@@ -146,14 +165,11 @@ namespace Caupo.ViewModels
             if (BuyersFilter == null || BuyersFilter.Count == 0)
                 return;
 
-            int index = BuyersFilter.IndexOf(SelectedBuyer);
+            int index = SelectedBuyer == null ? -1 : BuyersFilter.IndexOf(SelectedBuyer);
 
             if (index < 0)
             {
-                SelectedBuyer = direction > 0
-                    ? BuyersFilter[0]
-                    : BuyersFilter[BuyersFilter.Count - 1];
-
+                SelectedBuyer = direction > 0 ? BuyersFilter[0] : BuyersFilter[^1];
                 return;
             }
 
@@ -163,94 +179,160 @@ namespace Caupo.ViewModels
                 SelectedBuyer = BuyersFilter[next];
         }
 
-        public BuyersViewModel()
-        {
-            FirstBuyerCommand = new RelayCommand(() => NavigateToBuyer(0));
-            PreviousBuyerCommand = new RelayCommand(() => NavigateBuyer(-1));
-            NextBuyerCommand = new RelayCommand(() => NavigateBuyer(1));
-            LastBuyerCommand = new RelayCommand(() => NavigateToBuyer(-1));
-
-            Buyers = new ObservableCollection<TblKupci>();
-            BuyersFilter = new ObservableCollection<TblKupci>();
-            Receipts = new ObservableCollection<TblRacuni>();
-            ReceiptItems = new ObservableCollection<DatabaseTables.TblRacunStavka>();
-
-            Debug.WriteLine("SearchText = " + SearchText);
-        }
-
         // ============================================================
-        // UREĐIVANJE KUPCA
+        // DODAVANJE I UREĐIVANJE KUPACA
         // ============================================================
-
-        [RelayCommand(CanExecute = nameof(CanEditDelete))]
-        private async Task EditBuyerAsync()
-        {
-            if (SelectedBuyer == null || SelectedBuyer.Kupac == "Gradjani")
-                return;
-
-            var updated = OpenBuyerPopupRequested?.Invoke(SelectedBuyer);
-
-            if (updated != null)
-            {
-                using var db = new AppDbContext();
-
-                db.Kupci.Update(updated);
-                await db.SaveChangesAsync();
-
-                var index = Buyers.IndexOf(SelectedBuyer);
-
-                if (index >= 0)
-                    Buyers[index] = updated;
-
-                FilterItems(SearchText);
-                SelectedBuyer = updated;
-            }
-        }
 
         [RelayCommand]
         private async Task AddBuyerAsync()
         {
-            var newBuyer = OpenBuyerPopupRequested?.Invoke(null);
-
-            if (newBuyer != null)
+            try
             {
-                using var db = new AppDbContext();
+                var novi = OpenBuyerPopupRequested?.Invoke(null);
 
-                db.Kupci.Add(newBuyer);
-                await db.SaveChangesAsync();
-
-                Buyers.Add(newBuyer);
-                FilterItems(SearchText);
-                SelectedBuyer = newBuyer;
+                if (novi != null)
+                    await SaveBuyerAsync(novi, null);
+            }
+            catch (Exception ex)
+            {
+                ShowError("Dodavanje kupca nije uspjelo.", ex);
             }
         }
 
-        private bool CanEditDelete() => SelectedBuyer != null;
+        [RelayCommand(CanExecute = nameof(CanEditDelete))]
+        private async Task EditBuyerAsync()
+        {
+            var selected = SelectedBuyer;
+
+            if (selected == null || BuyerPopupViewModel.IsCitizen(selected.Kupac))
+                return;
+
+            try
+            {
+                var updated = OpenBuyerPopupRequested?.Invoke(selected);
+
+                if (updated != null)
+                    await SaveBuyerAsync(updated, selected);
+            }
+            catch (Exception ex)
+            {
+                ShowError("Izmjena kupca nije uspjela.", ex);
+            }
+        }
+
+        private bool CanEditDelete()
+        {
+            return SelectedBuyer != null &&
+                   !BuyerPopupViewModel.IsCitizen(SelectedBuyer.Kupac);
+        }
+
+        private async Task<bool> SaveBuyerAsync(TblKupci buyer, TblKupci? original)
+        {
+            string? error = BuyerPopupViewModel.Validate(buyer);
+
+            if (error != null)
+            {
+                ShowMessage("PODACI KUPCA", error);
+                return false;
+            }
+
+            using var db = new AppDbContext();
+
+            string fiscalId = GetBuyerFiscalId(buyer);
+
+            var existingBuyers = await db.Kupci.AsNoTracking()
+                .Where(x => x.IdKupca != buyer.IdKupca)
+                .ToListAsync();
+
+            bool exists = existingBuyers.Any(x =>
+                !BuyerPopupViewModel.IsCitizen(x.Kupac) &&
+                string.Equals(GetBuyerFiscalId(x), fiscalId, StringComparison.Ordinal));
+
+            if (exists)
+            {
+                ShowMessage("PODACI KUPCA",
+                    "Kupac sa istim poreskim identifikacionim brojem već postoji.");
+                return false;
+            }
+
+            if (original != null &&
+                !string.Equals(GetBuyerFiscalId(original), fiscalId, StringComparison.Ordinal) &&
+                await GetBuyerReceipts(db, original).AnyAsync())
+            {
+                ShowMessage("PODACI KUPCA",
+                    "Poreski identifikacioni broj nije moguće promijeniti jer postoje računi povezani sa kupcem.");
+                return false;
+            }
+
+            if (original == null)
+                db.Kupci.Add(buyer);
+            else
+                db.Kupci.Update(buyer);
+
+            await db.SaveChangesAsync();
+
+            if (original == null)
+            {
+                Buyers.Add(buyer);
+            }
+            else
+            {
+                var item = Buyers.FirstOrDefault(x => x.IdKupca == buyer.IdKupca);
+
+                if (item != null)
+                    Buyers[Buyers.IndexOf(item)] = buyer;
+            }
+
+            SearchText = string.Empty;
+            FilterItems(SearchText);
+            SelectedBuyer = buyer;
+
+            return true;
+        }
+
+        // ============================================================
+        // BRISANJE KUPCA
+        // ============================================================
 
         [RelayCommand(CanExecute = nameof(CanEditDelete))]
         private async Task DeleteBuyerAsync()
         {
-            if (SelectedBuyer == null || SelectedBuyer.Kupac == "Gradjani")
+            var selected = SelectedBuyer;
+
+            if (selected == null || BuyerPopupViewModel.IsCitizen(selected.Kupac))
                 return;
 
-            bool? result = ConfirmDeleteRequested?.Invoke(SelectedBuyer.Kupac);
-
-            if (result == true)
+            try
             {
                 using var db = new AppDbContext();
 
-                var kupacDb = await db.Kupci.FirstOrDefaultAsync(
-                    k => k.IdKupca == SelectedBuyer.IdKupca);
-
-                if (kupacDb != null)
+                if (await GetBuyerReceipts(db, selected).AnyAsync())
                 {
-                    db.Kupci.Remove(kupacDb);
-                    await db.SaveChangesAsync();
-
-                    Buyers.Remove(SelectedBuyer);
-                    FilterItems(SearchText);
-                    SelectedBuyer = BuyersFilter?.FirstOrDefault();
+                    ShowMessage("BRISANJE NIJE DOZVOLJENO",
+                        $"Kupac {selected.Kupac} se ne može obrisati jer postoje računi povezani s njim.");
+                    return;
                 }
+
+                if (ConfirmDeleteRequested?.Invoke(selected.Kupac ?? string.Empty) != true)
+                    return;
+
+                var entity = await db.Kupci.FirstOrDefaultAsync(x =>
+                    x.IdKupca == selected.IdKupca);
+
+                if (entity == null)
+                    return;
+
+                db.Kupci.Remove(entity);
+                await db.SaveChangesAsync();
+
+                Buyers.Remove(selected);
+
+                FilterItems(SearchText);
+                SelectedBuyer = BuyersFilter?.FirstOrDefault();
+            }
+            catch (Exception ex)
+            {
+                ShowError("Brisanje kupca nije uspjelo.", ex);
             }
         }
 
@@ -260,7 +342,8 @@ namespace Caupo.ViewModels
 
         public async Task InitializeAsync()
         {
-            await Task.WhenAll(LoadBuyersAsync(), LoadFirmaAsync());
+            LoadFirma();
+            await LoadBuyersAsync();
         }
 
         public async Task LoadBuyersAsync()
@@ -270,40 +353,120 @@ namespace Caupo.ViewModels
                 using var db = new AppDbContext();
 
                 var buyers = await db.Kupci.AsNoTracking()
-                    .OrderBy(k => k.Kupac)
+                    .OrderBy(x => x.Kupac)
                     .ToListAsync();
 
-                Buyers.Clear();
-                BuyersFilter?.Clear();
+                int? selectedId = SelectedBuyer?.IdKupca;
 
-                foreach (var b in buyers)
-                {
-                    Buyers.Add(b);
-                    BuyersFilter?.Add(b);
-                }
+                SelectedBuyer = null;
+                Buyers.Clear();
+
+                foreach (var buyer in buyers)
+                    Buyers.Add(buyer);
 
                 FilterItems(SearchText);
-                SelectedBuyer = BuyersFilter?.FirstOrDefault();
+
+                SelectedBuyer =
+                    BuyersFilter?.FirstOrDefault(x => x.IdKupca == selectedId) ??
+                    BuyersFilter?.FirstOrDefault();
             }
             catch (Exception ex)
             {
-                Debug.WriteLine(ex);
+                ShowError("Učitavanje kupaca nije uspjelo.", ex);
             }
         }
 
-        public async Task LoadFirmaAsync()
+        private void LoadFirma()
         {
-            try
-            {
-                using var db = new AppDbContext();
+            var settings = Settings.Default;
 
-                Firma = await db.Firma.AsNoTracking().FirstOrDefaultAsync();
-                OnPropertyChanged(nameof(Firma));
-            }
-            catch (Exception ex)
+            Firma = new TblFirma
             {
-                Debug.WriteLine(ex);
+                NazivFirme = settings.Firma,
+                Adresa = settings.Adresa,
+                Grad = settings.Mjesto,
+                JIB = settings.JIB,
+                PDV = settings.PDV,
+                ZiroRacun = settings.ZR,
+                Telefon = settings.Telefon,
+                Email = settings.Email,
+                KontaktOsoba = settings.KontaktOsoba,
+                PostanskiBroj = settings.PostanskiBroj,
+                DrzavaKod = settings.DrzavaKod
+            };
+        }
+
+        // ============================================================
+        // FISKALNA IDENTIFIKACIJA KUPCA
+        // ============================================================
+
+        public static string GetBuyerFiscalId(TblKupci kupac)
+        {
+            string id = kupac.JIB?.Trim() ?? string.Empty;
+
+            if (BuyerPopupViewModel.IsCitizen(kupac.Kupac) || id.Length == 0)
+                return string.Empty;
+
+            if (Settings.Default.Country != "Srbija")
+                return id;
+
+            if (id.StartsWith("12:", StringComparison.Ordinal))
+                return id;
+
+            if (id.StartsWith("10:", StringComparison.Ordinal))
+                id = id[3..];
+
+            if (id.Contains(':'))
+                return id;
+
+            string jbkjs = kupac.JBKJS?.Trim() ?? string.Empty;
+
+            return jbkjs.Length == 0 ? $"10:{id}" : $"12:{id}:{jbkjs}";
+        }
+
+        private static (string Where, SqliteParameter[] Parameters) GetBuyerReceiptFilter(TblKupci kupac)
+        {
+            if (BuyerPopupViewModel.IsCitizen(kupac.Kupac))
+            {
+                return (
+                    "(r.KupacId IS NULL OR TRIM(r.KupacId) = '') " +
+                    "AND TRIM(r.Kupac) COLLATE NOCASE IN ('Gradjani', 'Građani')",
+                    Array.Empty<SqliteParameter>());
             }
+
+            string fiscalId = GetBuyerFiscalId(kupac);
+
+            if (string.IsNullOrWhiteSpace(fiscalId))
+                return ("1 = 0", Array.Empty<SqliteParameter>());
+
+            // Podrška i za ranije račune u Srbiji na kojima je sačuvan samo PIB.
+            if (Settings.Default.Country == "Srbija" &&
+                fiscalId.StartsWith("10:", StringComparison.Ordinal))
+            {
+                return (
+                    "(TRIM(r.KupacId) = $fiscalId OR TRIM(r.KupacId) = $legacyId)",
+                    new[]
+                    {
+                        new SqliteParameter("$fiscalId", fiscalId),
+                        new SqliteParameter("$legacyId", fiscalId[3..])
+                    });
+            }
+
+            return (
+                "TRIM(r.KupacId) = $fiscalId",
+                new[]
+                {
+                    new SqliteParameter("$fiscalId", fiscalId)
+                });
+        }
+
+        private static IQueryable<TblRacuni> GetBuyerReceipts(AppDbContext db, TblKupci kupac)
+        {
+            var filter = GetBuyerReceiptFilter(kupac);
+
+            return db.Racuni
+                .FromSqlRaw("SELECT r.* FROM tblRacuni r WHERE " + filter.Where, filter.Parameters)
+                .AsNoTracking();
         }
 
         // ============================================================
@@ -312,32 +475,36 @@ namespace Caupo.ViewModels
 
         public async Task LoadReceiptsAsync(TblKupci kupac)
         {
-            if (kupac == null)
-                return;
-
             try
             {
                 using var db = new AppDbContext();
 
-                var query = db.Racuni.AsNoTracking()
-                    .Where(r => r.Kupac == kupac.Kupac);
-
-                var receipts = await query.OrderBy(r => r.BrojRacuna)
+                var receipts = await GetBuyerReceipts(db, kupac)
+                    .OrderBy(r => r.BrojRacuna)
                     .Select(r => new TblRacuni
                     {
                         BrojRacuna = r.BrojRacuna,
                         Kupac = r.Kupac,
+                        KupacId = r.KupacId,
+                        KupacAdresa = r.KupacAdresa,
+                        KupacMjesto = r.KupacMjesto,
+                        KupacPDV = r.KupacPDV,
                         BrojFiskalnogRacuna = r.BrojFiskalnogRacuna,
                         Datum = r.Datum,
+                        DatumFiskalnogDokumenta = r.DatumFiskalnogDokumenta,
                         NacinPlacanja = r.NacinPlacanja,
                         PorezNaPotrosnjuStopa = r.PorezNaPotrosnjuStopa,
+                        Reklamiran = r.Reklamiran,
+                        TipRacuna = r.TipRacuna,
+                        Fiskalizovan = r.Fiskalizovan,
+                        Fakturisan = r.Fakturisan,
 
                         RadnikName = db.Radnici
                             .Where(rad => rad.IdRadnika.ToString() == r.Radnik)
                             .Select(rad => rad.Radnik)
                             .FirstOrDefault() ?? string.Empty
-
-                    }).ToListAsync();
+                    })
+                    .ToListAsync();
 
                 await db.Database.OpenConnectionAsync();
 
@@ -346,9 +513,10 @@ namespace Caupo.ViewModels
                 connection.CreateFunction<decimal?, decimal?, long>(
                     "caupo_line_cents",
                     (quantity, price) => checked((long)(
-                        RacunStavka.CalculateTotalAmount(
-                            quantity ?? 0m, price ?? 0m) * 100m)),
+                        RacunStavka.CalculateTotalAmount(quantity ?? 0m, price ?? 0m) * 100m)),
                     isDeterministic: true);
+
+                var filter = GetBuyerReceiptFilter(kupac);
 
                 using var command = connection.CreateCommand();
 
@@ -357,11 +525,10 @@ namespace Caupo.ViewModels
                            COALESCE(SUM(caupo_line_cents(s.Kolicina, s.Cijena)), 0)
                     FROM tblRacuni r
                     INNER JOIN tblRacunStavke s ON s.BrojRacuna = r.BrojRacuna
-                    WHERE r.Kupac IS $kupac
+                    WHERE " + filter.Where + @"
                     GROUP BY r.BrojRacuna;";
 
-                command.Parameters.AddWithValue(
-                    "$kupac", (object?)kupac.Kupac ?? DBNull.Value);
+                command.Parameters.AddRange(filter.Parameters);
 
                 var totals = new Dictionary<int, decimal>();
 
@@ -377,24 +544,35 @@ namespace Caupo.ViewModels
                 if (!ReferenceEquals(SelectedBuyer, kupac))
                     return;
 
+                SelectedReceipt = null;
                 Receipts.Clear();
 
-                foreach (var r in receipts)
-                    Receipts.Add(r);
+                foreach (var receipt in receipts)
+                    Receipts.Add(receipt);
+
+                OnPropertyChanged(nameof(UkupanPromet));
 
                 SelectedReceipt = Receipts.FirstOrDefault();
             }
             catch (Exception ex)
             {
                 Debug.WriteLine(ex);
+
+                if (!ReferenceEquals(SelectedBuyer, kupac))
+                    return;
+
+                SelectedReceipt = null;
+                Receipts.Clear();
+                ReceiptItems.Clear();
+
+                OnPropertyChanged(nameof(UkupanPromet));
+
+                ShowError("Greška pri učitavanju računa kupca.", ex);
             }
         }
 
         public async Task LoadReceiptItemsAsync(TblRacuni racun)
         {
-            if (racun == null)
-                return;
-
             try
             {
                 using var db = new AppDbContext();
@@ -426,21 +604,13 @@ namespace Caupo.ViewModels
             }
             catch (Exception ex)
             {
-                Debug.WriteLine("[KUPCI] LoadReceiptItemsAsync: " + ex);
+                Debug.WriteLine(ex);
 
                 if (!ReferenceEquals(SelectedReceipt, racun))
                     return;
 
                 ReceiptItems.Clear();
-
-                var popup = new MyMessageBox
-                {
-                    WindowStartupLocation = WindowStartupLocation.CenterScreen
-                };
-
-                popup.MessageTitle.Text = "GREŠKA";
-                popup.MessageText.Text = "Greška pri učitavanju stavki računa.\n\n" + ex.Message;
-                popup.ShowDialog();
+                ShowError("Greška pri učitavanju stavki računa.", ex);
             }
         }
 
@@ -463,120 +633,44 @@ namespace Caupo.ViewModels
 
         private async Task<bool> OpenKupacPopupAsync(TblKupci? kupac = null)
         {
+            if (kupac != null && BuyerPopupViewModel.IsCitizen(kupac.Kupac))
+                return false;
+
             var vm = new BuyerPopupViewModel(kupac);
 
             var window = new BuyerPopup
             {
-                DataContext = vm
+                DataContext = vm,
+                Owner = Application.Current.MainWindow
             };
 
-            var tcs = new TaskCompletionSource<bool>();
+            bool accepted = false;
 
-            vm.CloseRequested += (s, result) =>
+            vm.CloseRequested += (_, result) =>
             {
-                tcs.SetResult(result);
+                accepted = result;
                 window.Close();
             };
 
             window.ShowDialog();
 
-            if (tcs.Task.Result)
+            if (!accepted)
+                return false;
+
+            try
             {
-                using var db = new AppDbContext();
-
-                if (kupac == null)
-                {
-                    db.Kupci.Add(vm.Model);
-                    await db.SaveChangesAsync();
-
-                    Buyers.Add(vm.Model);
-                }
-                else
-                {
-                    db.Kupci.Update(vm.Model);
-                    await db.SaveChangesAsync();
-
-                    var index = Buyers.IndexOf(kupac);
-                    Buyers[index] = vm.Model;
-                }
-
-                SelectedBuyer = vm.Model;
-                return true;
+                return await SaveBuyerAsync(vm.Model, kupac);
             }
-
-            return false;
+            catch (Exception ex)
+            {
+                ShowError("Spremanje kupca nije uspjelo.", ex);
+                return false;
+            }
         }
 
         private async Task DeleteSelectedBuyerAsync()
         {
-            if (SelectedBuyer == null || SelectedBuyer.Kupac == "Gradjani")
-            {
-                Debug.WriteLine("DeleteSelectedBuyerAsync: SelectedBuyer je null,ili Gradjani  izlazim.");
-                return;
-            }
-
-            Debug.WriteLine("DeleteSelectedBuyerAsync: Pokušavam obrisati kupca: " + SelectedBuyer.Kupac);
-
-            YesNoPopup myMessageBox = new YesNoPopup();
-
-            myMessageBox.WindowStartupLocation = WindowStartupLocation.CenterScreen;
-            myMessageBox.MessageTitle.Text = "POTVRDA BRISANJA";
-            myMessageBox.MessageText.Text = "Da li ste sigurni da želite obrisati kupca :" +
-                Environment.NewLine + SelectedBuyer.Kupac + " ?";
-
-            myMessageBox.ShowDialog();
-
-            Debug.WriteLine("DeleteSelectedBuyerAsync: Kliknuo = " + myMessageBox.Kliknuo);
-
-            if (myMessageBox.Kliknuo == "Da")
-            {
-                try
-                {
-                    using var db = new AppDbContext();
-
-                    Debug.WriteLine("DeleteSelectedBuyerAsync: Tražim kupca u bazi sa Id = " +
-                        SelectedBuyer.IdKupca);
-
-                    var kupacDb = await db.Kupci.FirstOrDefaultAsync(
-                        k => k.IdKupca == SelectedBuyer.IdKupca);
-
-                    if (kupacDb == null)
-                    {
-                        Debug.WriteLine("DeleteSelectedBuyerAsync: Kupac nije pronađen u bazi!");
-                        return;
-                    }
-
-                    db.Kupci.Remove(kupacDb);
-                    var changes = await db.SaveChangesAsync();
-
-                    Debug.WriteLine("DeleteSelectedBuyerAsync: Broj izbrisanih zapisa iz baze: " + changes);
-
-                    Buyers.Remove(SelectedBuyer);
-                    BuyersFilter?.Remove(SelectedBuyer);
-
-                    Debug.WriteLine("DeleteSelectedBuyerAsync: Kupac uklonjen iz ObservableCollection.");
-
-                    SelectedBuyer = Buyers.FirstOrDefault();
-
-                    Debug.WriteLine("DeleteSelectedBuyerAsync: Novi SelectedBuyer = " +
-                        (SelectedBuyer?.Kupac ?? "null"));
-                }
-                catch (Exception ex)
-                {
-                    Debug.WriteLine("DeleteSelectedBuyerAsync: Exception = " + ex);
-                }
-            }
-            else
-            {
-                Debug.WriteLine("DeleteSelectedBuyerAsync: Korisnik je odustao od brisanja.");
-            }
-        }
-
-        public event EventHandler<string?>? ErrorOccurred;
-
-        protected virtual void OnErrorOccurred(string? message)
-        {
-            ErrorOccurred?.Invoke(this, message);
+            await DeleteBuyerAsync();
         }
 
         // ============================================================
@@ -585,18 +679,19 @@ namespace Caupo.ViewModels
 
         public void FilterItems(string? searchtext)
         {
-            Debug.WriteLine("Okida search");
+            string search = searchtext?.Trim() ?? string.Empty;
 
-            var lowerSearch = (searchtext ?? string.Empty).ToLower();
-
-            var filtered = Buyers.Where(a =>
-                (a.JIB?.ToString() ?? string.Empty).ToLower().Contains(lowerSearch) ||
-                (a.Kupac?.ToString() ?? string.Empty).ToLower().Contains(lowerSearch) ||
-                (a.PDV?.ToString() ?? string.Empty).ToLower().Contains(lowerSearch) ||
-                (a.Mjesto?.ToString() ?? string.Empty).ToLower().Contains(lowerSearch))
+            var filtered = Buyers.Where(x =>
+                (x.Kupac ?? string.Empty).Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                (x.Adresa ?? string.Empty).Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                (x.Mjesto ?? string.Empty).Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                (x.JIB ?? string.Empty).Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                (x.PDV ?? string.Empty).Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                (x.JBKJS ?? string.Empty).Contains(search, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(x => x.Kupac)
                 .ToList();
 
-            BuyersFilter = new ObservableCollection<DatabaseTables.TblKupci>(filtered);
+            BuyersFilter = new ObservableCollection<TblKupci>(filtered);
         }
 
         // ============================================================
@@ -614,14 +709,7 @@ namespace Caupo.ViewModels
             if (racun == null || stavkeFakture.Count == 0 ||
                 stavkeFakture.Any(x => x.BrojRacuna != racun.BrojRacuna))
             {
-                var popup = new MyMessageBox
-                {
-                    WindowStartupLocation = WindowStartupLocation.CenterScreen
-                };
-
-                popup.MessageTitle.Text = "FAKTURA";
-                popup.MessageText.Text = "Stavke odabranog računa nisu učitane.";
-                popup.ShowDialog();
+                ShowMessage("FAKTURA", "Stavke odabranog računa nisu učitane.");
                 return;
             }
 
@@ -630,32 +718,18 @@ namespace Caupo.ViewModels
 
             if (neispravnaStavka != null)
             {
-                var popup = new MyMessageBox
-                {
-                    WindowStartupLocation = WindowStartupLocation.CenterScreen
-                };
-
-                popup.MessageTitle.Text = "GREŠKA";
-                popup.MessageText.Text =
+                ShowMessage("GREŠKA",
                     $"Nije pronađena ispravna poreska stopa za artikl " +
                     $"'{neispravnaStavka.ArtiklNormativ}'.\n\n" +
-                    "Provjerite poreske stope u podešavanjima.";
+                    "Provjerite poreske stope u podešavanjima.");
 
-                popup.ShowDialog();
                 return;
             }
 
             if (stavkeFakture.Any(x => x.PorezNaPotrosnju) &&
                 (!racun.PorezNaPotrosnjuStopa.HasValue || racun.PorezNaPotrosnjuStopa.Value < 0m))
             {
-                var popup = new MyMessageBox
-                {
-                    WindowStartupLocation = WindowStartupLocation.CenterScreen
-                };
-
-                popup.MessageTitle.Text = "GREŠKA";
-                popup.MessageText.Text = "Na računu nedostaje ispravna stopa poreza na potrošnju.";
-                popup.ShowDialog();
+                ShowMessage("GREŠKA", "Na računu nedostaje ispravna stopa poreza na potrošnju.");
                 return;
             }
 
@@ -935,21 +1009,21 @@ namespace Caupo.ViewModels
 
             totalRow1.Cells.Add(CreateTotalCell("", TextAlignment.Right));
             totalRow1.Cells.Add(CreateTotalCell("Iznos bez PDV:", TextAlignment.Center, true));
-            totalRow1.Cells.Add(CreateTotalCell(ukupanIznos.ToString("F2") + " KM ", TextAlignment.Right));
+            totalRow1.Cells.Add(CreateTotalCell($"{ukupanIznos:F2} {Globals.Valuta} ", TextAlignment.Right));
 
             TableRow totalRow2 = new TableRow();
             totalGroup.Rows.Add(totalRow2);
 
             totalRow2.Cells.Add(CreateTotalCell("", TextAlignment.Right));
             totalRow2.Cells.Add(CreateTotalCell("Ukupno PDV :", TextAlignment.Center, true));
-            totalRow2.Cells.Add(CreateTotalCell(pdvIznos.ToString("F2") + " KM ", TextAlignment.Right));
+            totalRow2.Cells.Add(CreateTotalCell($"{pdvIznos:F2} {Globals.Valuta} ", TextAlignment.Right));
 
             TableRow totalRow3 = new TableRow();
             totalGroup.Rows.Add(totalRow3);
 
             totalRow3.Cells.Add(CreateTotalCell("", TextAlignment.Right));
             totalRow3.Cells.Add(CreateTotalCell("UKUPNO ZA PLAĆANJE:", TextAlignment.Center, true));
-            totalRow3.Cells.Add(CreateTotalCell(ukupnoZaPlacanje.ToString("F2") + " KM ", TextAlignment.Right, true));
+            totalRow3.Cells.Add(CreateTotalCell($"{ukupnoZaPlacanje:F2} {Globals.Valuta} ", TextAlignment.Right, true));
 
             doc.Blocks.Add(totalTable);
 
@@ -1019,20 +1093,13 @@ namespace Caupo.ViewModels
                 {
                     IDocumentPaginatorSource idpSource = doc;
 
-                    printDlg.PrintDocument(
-                        idpSource.DocumentPaginator, "Faktura br. " + brojFakture);
+                    printDlg.PrintDocument(idpSource.DocumentPaginator,
+                        "Faktura br. " + brojFakture);
                 }
             }
             catch (Exception ex)
             {
-                var popup = new MyMessageBox
-                {
-                    WindowStartupLocation = WindowStartupLocation.CenterScreen
-                };
-
-                popup.MessageTitle.Text = "GREŠKA";
-                popup.MessageText.Text = $"Greška pri štampanju: {ex.Message}";
-                popup.ShowDialog();
+                ShowError("Greška pri štampanju.", ex);
             }
         }
 
@@ -1082,6 +1149,34 @@ namespace Caupo.ViewModels
                 BorderThickness = new Thickness(0),
                 FontSize = 10
             };
+        }
+
+        // ============================================================
+        // PORUKE
+        // ============================================================
+
+        private static void ShowMessage(string title, string message)
+        {
+            var popup = new MyMessageBox
+            {
+                WindowStartupLocation = WindowStartupLocation.CenterScreen
+            };
+
+            popup.MessageTitle.Text = title;
+            popup.MessageText.Text = message;
+            popup.ShowDialog();
+        }
+
+        private static void ShowError(string message, Exception ex)
+        {
+            Debug.WriteLine(ex);
+
+            ShowMessage("GREŠKA", message + Environment.NewLine + ex.Message);
+        }
+
+        protected virtual void OnErrorOccurred(string? message)
+        {
+            ErrorOccurred?.Invoke(this, message);
         }
 
         public event PropertyChangedEventHandler? PropertyChanged;

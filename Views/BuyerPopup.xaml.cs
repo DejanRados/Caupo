@@ -1,15 +1,19 @@
 ﻿using System.Windows;
+using System.Windows.Controls;
 
 namespace Caupo.Views
 {
-    /// <summary>
-    /// Interaction logic for BuyerPopup.xaml
-    /// </summary>
     public partial class BuyerPopup : Window
     {
         public BuyerPopup()
         {
-            InitializeComponent ();
+            InitializeComponent();
+        }
+
+        private void TextBox_GotFocus(object sender, RoutedEventArgs e)
+        {
+            if (sender is TextBox textBox)
+                textBox.SelectAll();
         }
     }
 }

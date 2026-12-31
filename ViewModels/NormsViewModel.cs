@@ -1,5 +1,4 @@
-﻿
-using Caupo.Data;
+﻿using Caupo.Data;
 using Caupo.Properties;
 using Caupo.Views;
 using CommunityToolkit.Mvvm.Input;
@@ -159,7 +158,7 @@ namespace Caupo.ViewModels
             {
                 Title = jelo.Artikl ?? string.Empty,
                 Subtitle = $"Šifra: {jelo.Sifra}",
-                Detail = $"Cijena: {jelo.Cijena:N2} KM",
+                Detail = $"Cijena: {jelo.Cijena:N2} {Globals.Valuta}",
                 Item = jelo
             });
 
@@ -292,7 +291,7 @@ namespace Caupo.ViewModels
             Debug.WriteLine("SearchText = " + SearchText);
             ProizvodnaCijena = 0;
             ProdajnaCijena = 0;
-            Marza = "0.00 KM        0%";
+            Marza = $"0.00 {Globals.Valuta}        0%";
 
             Start();
         }
@@ -349,6 +348,7 @@ namespace Caupo.ViewModels
             {
                 using var db = new AppDbContext();
                 var stavka = await db.Normativ.FindAsync(norm.IdStavkeNormativa);
+
                 if (stavka != null)
                 {
                     db.Normativ.Remove(stavka);
@@ -371,12 +371,14 @@ namespace Caupo.ViewModels
             {
                 using var db = new AppDbContext();
                 var artikli = await db.Artikli.ToListAsync();
+
                 var jela = artikli
                     .Where(a => a.VrstaArtikla == 1)
                     .OrderBy(a => a.Pozicija)
                     .ToList();
 
                 Jela.Clear();
+
                 foreach (var jelo in jela)
                     Jela.Add(jelo);
 
@@ -408,6 +410,7 @@ namespace Caupo.ViewModels
 
             await db.Normativ.AddAsync(normativ);
             await db.SaveChangesAsync();
+
             Debug.WriteLine("Novi zapis je uspešno dodat!");
             await LoadNormativ(jelo);
         }
@@ -461,10 +464,8 @@ namespace Caupo.ViewModels
 
                 var kaloPoNamirnici = namirnice
                     .Where(a => !string.IsNullOrWhiteSpace(a.Repromaterijal))
-                    .GroupBy(a => a.Repromaterijal!.Trim(),
-                             StringComparer.OrdinalIgnoreCase)
-                    .ToDictionary(a => a.Key, a => a.First().Kalo,
-                                  StringComparer.OrdinalIgnoreCase);
+                    .GroupBy(a => a.Repromaterijal!.Trim(), StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(a => a.Key, a => a.First().Kalo, StringComparer.OrdinalIgnoreCase);
 
                 foreach (var ingredient in norm)
                 {
@@ -491,7 +492,7 @@ namespace Caupo.ViewModels
                         ? razlika / prodajna * 100m
                         : 0m;
 
-                    Marza = $"{razlika:F2} KM    {postotak:F2}%";
+                    Marza = $"{razlika:F2} {Globals.Valuta}    {postotak:F2}%";
                 }
 
                 Debug.WriteLine("Jelo ima >>>>>> " + Norm?.Count + " sastojaka");
@@ -510,11 +511,11 @@ namespace Caupo.ViewModels
                 var JM = await db.JediniceMjere.ToListAsync();
 
                 JediniceMjere.Clear();
+
                 foreach (var jm in JM)
                 {
                     JediniceMjere.Add(jm);
-                    Debug.WriteLine(jm.JedinicaMjere +
-                        ", JM Count = " + JediniceMjere.Count);
+                    Debug.WriteLine(jm.JedinicaMjere + ", JM Count = " + JediniceMjere.Count);
                 }
             }
             catch (Exception ex)
@@ -579,8 +580,7 @@ namespace Caupo.ViewModels
             if (!string.IsNullOrWhiteSpace(query))
             {
                 foreach (var jelo in Jela.Where(a =>
-                    (a.Artikl ?? string.Empty).Contains(
-                        query, StringComparison.OrdinalIgnoreCase)))
+                    (a.Artikl ?? string.Empty).Contains(query, StringComparison.OrdinalIgnoreCase)))
                 {
                     Suggestions.Add(jelo);
                 }
@@ -595,21 +595,17 @@ namespace Caupo.ViewModels
 
             var filtered = Ingredients
                 .Where(a => (a.Repromaterijal ?? string.Empty)
-                    .Contains(searchtext ?? string.Empty,
-                              StringComparison.OrdinalIgnoreCase))
+                    .Contains(searchtext ?? string.Empty, StringComparison.OrdinalIgnoreCase))
                 .ToList();
 
-            IngredientFilter =
-                new ObservableCollection<TblRepromaterijal>(filtered);
+            IngredientFilter = new ObservableCollection<TblRepromaterijal>(filtered);
         }
 
         public event PropertyChangedEventHandler? PropertyChanged;
 
-        protected virtual void OnPropertyChanged(
-            [CallerMemberName] string? propertyName = null)
+        protected virtual void OnPropertyChanged([CallerMemberName] string? propertyName = null)
         {
-            PropertyChanged?.Invoke(
-                this, new PropertyChangedEventArgs(propertyName));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
         }
     }
 }

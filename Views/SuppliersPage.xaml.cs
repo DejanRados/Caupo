@@ -13,6 +13,7 @@ namespace Caupo.Views
     public partial class SuppliersPage : UserControl
     {
         private SuppliersViewModel viewModel;
+        private bool _refreshOnReturn;
 
         public SuppliersPage()
         {
@@ -41,6 +42,17 @@ namespace Caupo.Views
 
             viewModel.PropertyChanged += ViewModel_PropertyChanged;
             viewModel.OpenSupplierPopupRequested += OpenSupplierPopup;
+
+            Loaded += SuppliersPage_Loaded;
+        }
+
+        private async void SuppliersPage_Loaded(object sender, RoutedEventArgs e)
+        {
+            if (!_refreshOnReturn) return;
+
+            _refreshOnReturn = false;
+
+            await viewModel.LoadStockInSupplier(viewModel.SelectedSupplier);
         }
 
         private void ApplyBlur()
@@ -92,20 +104,15 @@ namespace Caupo.Views
             PageNavigator.NavigateWithFade(page);
         }
 
-        private async void ListaDobavljaca_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        private void ListaDobavljaca_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            var selectedItem = ListaDobavljaca.SelectedItem as TblDobavljaci;
+            if (ListaDobavljaca.SelectedItem is not TblDobavljaci selectedItem)
+                return;
 
-            if (selectedItem != null)
-            {
-                if (DataContext is SuppliersViewModel viewModel)
-                {
-                    viewModel.SelectedSupplier = selectedItem;
-                    await viewModel.LoadStockInSupplier(selectedItem);
-                    viewModel.SearchText = "";
-                    ListaDobavljaca.ScrollIntoView(ListaDobavljaca.SelectedItem);
-                }
-            }
+            viewModel.SelectedSupplier = selectedItem;
+            viewModel.SearchText = string.Empty;
+
+            ListaDobavljaca.ScrollIntoView(selectedItem);
         }
 
         private void SupplierSearchBar_SuggestionSelected(object? sender, Caupo.UserControls.SearchSuggestionSelectedEventArgs e)
@@ -128,38 +135,36 @@ namespace Caupo.Views
         private void ListaUlaza_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (ListaUlaza.SelectedItem is StockInList ulaz)
-            {
                 OpenStockInPage(ulaz);
-            }
         }
 
         private void OpenStockInPage(StockInList ulaz)
         {
-            if (DataContext is SuppliersViewModel viewModel)
+            if (ulaz.Tip == "Piće")
             {
-                if (ulaz.Tip == "Piće")
+                var beveragepage = new BeverageInPage(ulaz.BrojUlaza)
                 {
-                    if (viewModel.SelectedStockIn == null)
-                        return;
+                    OpenedFromSupplier = true,
+                    PreviousPage = this
+                };
 
-                    var beveragepage = new BeverageInPage(viewModel.SelectedStockIn.BrojUlaza);
+                Debug.WriteLine("Otvara stranicu sa selektovanim ulazom broj: " + ulaz.BrojUlaza);
 
-                    Debug.WriteLine("Otvara stranicu sa selektovanim ulazom broj: " + viewModel.SelectedStockIn.BrojUlaza);
+                _refreshOnReturn = true;
 
-                    beveragepage.OpenedFromSupplier = true;
-                    beveragepage.PreviousPage = this;
-
-                    PageNavigator.Navigate?.Invoke(beveragepage);
-                }
-                else if (ulaz.Tip == "Namirnice")
+                PageNavigator.Navigate?.Invoke(beveragepage);
+            }
+            else if (ulaz.Tip == "Namirnice")
+            {
+                var foodpage = new FoodInPage(ulaz.BrojUlaza)
                 {
-                    var foodpage = new FoodInPage(viewModel.SelectedStockIn.BrojUlaza);
+                    OpenedFromSupplier = true,
+                    PreviousPage = this
+                };
 
-                    foodpage.OpenedFromSupplier = true;
-                    foodpage.PreviousPage = this;
+                _refreshOnReturn = true;
 
-                    PageNavigator.Navigate?.Invoke(foodpage);
-                }
+                PageNavigator.Navigate?.Invoke(foodpage);
             }
         }
     }

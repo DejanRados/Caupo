@@ -97,6 +97,9 @@ namespace Caupo
                 DataFolderService.Initialize();
                 CashRegisterConfigurationService.PrepareStartupDatabasePath();
 
+                if (CashRegisterConfigurationService.IsMainCashRegister)
+                    OrdersService.LoadLayout();
+
                 Debug.WriteLine($"[DATA] Tip kase = {CashRegisterConfigurationService.CashRegisterType}");
                 Debug.WriteLine($"[DATA] DbPath = {Settings.Default.DbPath}");
                 Debug.WriteLine($"[DATA] Globals.CurrentDbPath = {Globals.CurrentDbPath}");

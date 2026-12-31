@@ -70,7 +70,7 @@ namespace Caupo.Server
             await using var db = new AppDbContext();
 
             var radnici = await db.Radnici.AsNoTracking()
-                .Where(x => x.IdRadnika != idRadnika)
+                .Where(x => x.Aktivan && x.IdRadnika != idRadnika)
                 .OrderBy(x => x.Radnik)
                 .Select(x => new { x.IdRadnika, x.Radnik })
                 .ToListAsync(cancellationToken);
@@ -215,7 +215,7 @@ namespace Caupo.Server
             await using var db = new AppDbContext();
 
             var radnik = await db.Radnici.AsNoTracking()
-                .Where(x => x.IdRadnika == idRadnika)
+                .Where(x => x.Aktivan && x.IdRadnika == idRadnika)
                 .Select(x => new { x.IdRadnika, x.Radnik })
                 .FirstOrDefaultAsync(cancellationToken);
 
@@ -281,7 +281,15 @@ namespace Caupo.Server
             }
 
             if (!tura.HasValue)
+            {
+                bool aktivan = await db.Radnici.AnyAsync(x =>
+                    x.IdRadnika == idRadnika && x.Aktivan, cancellationToken);
+
+                if (!aktivan)
+                    return Results.Unauthorized();
+
                 return Results.Conflict(new { message = "Odabrani sto je zauzeo drugi konobar." });
+            }
 
             string? upozorenje = null;
 
@@ -332,6 +340,7 @@ namespace Caupo.Server
             catch (Exception ex)
             {
                 AuditLogService.WriteTechnical("[HTTP ORDER] Greška pri premještanju narudžbe.", ex);
+
                 return Results.Json(new { message = "Premještanje narudžbe nije potvrđeno. Osvježite stanje stolova." },
                     statusCode: StatusCodes.Status500InternalServerError);
             }
@@ -358,6 +367,7 @@ namespace Caupo.Server
             catch (Exception ex)
             {
                 AuditLogService.WriteTechnical("[HTTP ORDER] Greška pri spajanju stolova.", ex);
+
                 return Results.Json(new { message = "Spajanje stolova nije potvrđeno. Osvježite stanje stolova." },
                     statusCode: StatusCodes.Status500InternalServerError);
             }
@@ -383,6 +393,7 @@ namespace Caupo.Server
             catch (Exception ex)
             {
                 AuditLogService.WriteTechnical("[HTTP ORDER] Greška pri promjeni konobara.", ex);
+
                 return Results.Json(new { message = "Promjena konobara nije potvrđena. Osvježite stanje stolova." },
                     statusCode: StatusCodes.Status500InternalServerError);
             }

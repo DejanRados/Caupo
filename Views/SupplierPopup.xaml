@@ -12,7 +12,7 @@
 
     <Border HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="#22000000">
 
-        <Border CornerRadius="20" Width="500"
+        <Border CornerRadius="20" Width="500" Height="600"
                 BorderThickness="0.5" BorderBrush="{DynamicResource GlobalFontColor}"
                 Background="{DynamicResource GlobalBackgroundColor}">
 

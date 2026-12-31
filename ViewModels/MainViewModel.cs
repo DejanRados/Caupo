@@ -6,6 +6,7 @@ using Caupo.Licensing.Models;
 using Caupo.Properties;
 using Caupo.Server;
 using Caupo.Views;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Win32;
 using System;
 using System.ComponentModel;
@@ -63,7 +64,7 @@ public class MainViewModel : INotifyPropertyChanged
 
             if (!await CheckDatabaseAsync())
             {
-                AuditLogService.WriteTechnical("[MAIN] Startup prekinut jer baza nije dostupna.");
+                AuditLogService.WriteTechnical("[MAIN] Startup prekinut jer baza nije dostupna ili nije prošla provjeru integriteta.");
                 return;
             }
 
@@ -97,7 +98,7 @@ public class MainViewModel : INotifyPropertyChanged
 
                 _lastLicenseStatus = state.Status;
                 StartLicenseTimer(state);
-                HandleValidLicense();
+                await HandleValidLicenseAsync();
                 return;
             }
 
@@ -342,7 +343,7 @@ public class MainViewModel : INotifyPropertyChanged
                 return state.Message;
 
             DateTimeOffset expires = state.GraceUntil.Value.ToLocalTime();
-            TimeSpan remaining = state.GraceUntil.Value - DateTimeOffset.UtcNow;
+            TimeSpan remaining = expires - DateTimeOffset.Now;
 
             string remainingText = remaining.TotalDays >= 1
                 ? $"{(int)remaining.TotalDays} dana i {remaining.Hours} sati"
@@ -358,7 +359,7 @@ public class MainViewModel : INotifyPropertyChanged
         }
 
         string deadline = state.GraceUntil.HasValue
-            ? $"\n\nMožete nastaviti raditi do {state.GraceUntil.Value.ToLocalTime():dd.MM.yyyy.} u {state.GraceUntil.Value.ToLocalTime():HH:mm}."
+            ? $"\n\nMožete nastaviti raditi do {state.GraceUntil.Value.ToLocalTime():dd.MM.yyyy. HH:mm}."
             : string.Empty;
 
         string fallback = "Vaša licenca je istekla." + deadline
@@ -390,6 +391,10 @@ public class MainViewModel : INotifyPropertyChanged
         return fallback;
     }
 
+    // =====================================================
+    // PROVJERA BAZE PODATAKA
+    // =====================================================
+
     private static async Task<bool> CheckDatabaseAsync()
     {
         const string message = "Nije moguće pristupiti poslovnim podacima.\n\n"
@@ -402,19 +407,44 @@ public class MainViewModel : INotifyPropertyChanged
 
             await using var context = new AppDbContext();
 
-            if (await context.Database.CanConnectAsync())
+            if (!await context.Database.CanConnectAsync())
             {
-                Debug.WriteLine("[DB] Veza sa bazom je uspješna.");
-                return true;
+                AuditLogService.WriteTechnical("[DB] Baza podataka nije dostupna.");
+                ShowLicenseMessage(message);
+                return false;
             }
 
-            AuditLogService.WriteTechnical("[DB] Baza podataka nije dostupna.");
-            ShowLicenseMessage(message);
-            return false;
+            Debug.WriteLine("[DB] Veza sa bazom je uspješna.");
+            Debug.WriteLine("[DB] Pokrenuta provjera integriteta baze.");
+
+            await context.Database.OpenConnectionAsync();
+
+            string? result;
+
+            await using (var command = context.Database.GetDbConnection().CreateCommand())
+            {
+                command.CommandText = "PRAGMA quick_check;";
+                result = (await command.ExecuteScalarAsync())?.ToString();
+            }
+
+            await context.Database.CloseConnectionAsync();
+
+            if (!string.Equals(result, "ok", StringComparison.OrdinalIgnoreCase))
+            {
+                AuditLogService.WriteTechnical($"[DB] Provjera integriteta nije uspjela: {result ?? "Nema rezultata provjere."}");
+
+                ShowLicenseMessage("Baza podataka nije prošla provjeru integriteta.\n\n"
+                    + "Kontaktirajte Caupo tehničku podršku.");
+
+                return false;
+            }
+
+            Debug.WriteLine("[DB] Provjera integriteta baze uspješno završena.");
+            return true;
         }
         catch (Exception ex)
         {
-            AuditLogService.WriteTechnical("[DB] Greška pri povezivanju.", ex);
+            AuditLogService.WriteTechnical("[DB] Greška pri povezivanju ili provjeri integriteta.", ex);
             ShowLicenseMessage(message);
             return false;
         }
@@ -441,7 +471,7 @@ public class MainViewModel : INotifyPropertyChanged
         Debug.WriteLine($"[THEME] GlobalBackgroundColor = {backgroundColor}");
     }
 
-    private void HandleValidLicense()
+    private async Task HandleValidLicenseAsync()
     {
         Globals.ulogovaniKorisnik = null;
 
@@ -452,7 +482,7 @@ public class MainViewModel : INotifyPropertyChanged
             var page = new SettingsPage();
             var vm = (SettingsViewModel)page.DataContext;
 
-            vm.InitialSetupCompleted = () =>
+            vm.InitialSetupCompleted = async () =>
             {
                 if (!ReferenceEquals(CurrentPage, page) || _licenseTimer is null)
                     return;
@@ -466,12 +496,47 @@ public class MainViewModel : INotifyPropertyChanged
                     return;
                 }
 
-                HandleValidLicense();
+                await HandleValidLicenseAsync();
             };
 
             PageNavigator.NavigateWithFade(page);
             return;
         }
+
+        DispatcherTimer? timer = _licenseTimer;
+
+        try
+        {
+            bool azurirano = await TaxRatesJsonService.SynchronizeAsync(Settings.Default.Country);
+
+            if (!ReferenceEquals(_licenseTimer, timer) || timer == null)
+                return;
+
+            if (azurirano)
+            {
+                Debug.WriteLine("[PORESKE STOPE] Poreske stope su ažurirane.");
+
+                ShowLicenseMessage(
+                    "Poreske stope su uspješno ažurirane.\n\n" +
+                    "Provjerite da li je potrebno korigovati poreske stope dodijeljene artiklima.");
+            }
+        }
+        catch (Exception ex)
+        {
+            AuditLogService.WriteTechnical("[PORESKE STOPE] Greška pri ažuriranju poreskih stopa.", ex);
+
+            StopLicenseTimer();
+
+            ShowLicenseMessage(
+                "Ažuriranje poreskih stopa nije uspjelo.\n\n" +
+                ex.Message + "\n\n" +
+                "Ponovo pokrenite Caupo.");
+
+            return;
+        }
+
+        if (!ReferenceEquals(_licenseTimer, timer))
+            return;
 
         StartHttpServer();
 
@@ -526,7 +591,7 @@ public class MainViewModel : INotifyPropertyChanged
         }
     }
 
-    private void LicenseWizard_ActivationSucceeded(object? sender, EventArgs e)
+    private async void LicenseWizard_ActivationSucceeded(object? sender, EventArgs e)
     {
         if (sender is not LicenseWizardPage page || !ReferenceEquals(CurrentPage, page))
             return;
@@ -545,7 +610,7 @@ public class MainViewModel : INotifyPropertyChanged
 
         _lastLicenseStatus = state.Status;
         StartLicenseTimer(state);
-        HandleValidLicense();
+        await HandleValidLicenseAsync();
     }
 
     private static void ShowLicenseMessage(string message)
@@ -570,6 +635,6 @@ public class MainViewModel : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    protected void OnPropertyChanged([CallerMemberName] string? name = null) =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+    protected void OnPropertyChanged([CallerMemberName] string? name = null)
+        => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }
