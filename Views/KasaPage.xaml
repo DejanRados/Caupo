@@ -240,11 +240,11 @@
             <Grid Grid.Row="1" Margin="10,4,10,10">
                 <Grid.ColumnDefinitions>
                     <!-- KATEGORIJE -->
-                    <ColumnDefinition Width="170"/>
+                    <ColumnDefinition Width="200"/>
                     <!-- ARTIKLI -->
                     <ColumnDefinition Width="*"/>
                     <!-- RAČUN -->
-                    <ColumnDefinition Width="410"/>
+                    <ColumnDefinition Width="400"/>
                 </Grid.ColumnDefinitions>
                 <!-- ================================================= -->
                 <!-- KATEGORIJE -->
@@ -275,7 +275,8 @@
                             x:Name="KategorijeScroll"
                             Grid.Row="1"
                             HorizontalScrollBarVisibility="Disabled"
-                            VerticalScrollBarVisibility="Auto">
+                            VerticalScrollBarVisibility="Visible"
+                            >
                             <ScrollViewer.Resources>
                                 <Style TargetType="ScrollBar" BasedOn="{StaticResource WideVerticalScrollBar}"/>
                             </ScrollViewer.Resources>
@@ -430,7 +431,7 @@
                                                         FontSize="14"
                                                         FontWeight="SemiBold"
                                                         LineHeight="17"
-                                                        TextWrapping="Wrap"
+                                                        TextWrapping="WrapWithOverflow"
                                                         TextAlignment="Left"
                                                         Foreground="{DynamicResource GlobalFontColor}">
                                                         <TextBlock.Style>
@@ -445,12 +446,7 @@
                                                         </TextBlock.Style>
                                                     </TextBlock>
                                                     <!-- CIJENA PIĆA -->
-                                                    <TextBlock
-                                                        Text="{Binding Cijena, StringFormat={}{0:N2}}"
-                                                        Margin="0,3,0,0"
-                                                        FontSize="11"
-                                                        FontWeight="Normal"
-                                                        Foreground="{DynamicResource ThemeMutedForegroundBrush}"/>
+                                                  
                                                 </StackPanel>
                                             </Grid>
                                             <!-- HRANA -->
@@ -466,11 +462,11 @@
                                                     </Style>
                                                 </Grid.Style>
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="2*"/>
-                                                    <ColumnDefinition Width="1*"/>
+                                                    <ColumnDefinition Width="2.2*"/>
+                                                    <ColumnDefinition Width="0.8*"/>
                                                 </Grid.ColumnDefinitions>
                                                 <Grid.RowDefinitions>
-                                                    <RowDefinition Height="52"/>
+                                                    <RowDefinition Height="55"/>
                                                     <RowDefinition Height="*"/>
                                                 </Grid.RowDefinitions>
                                                 <!-- SLIKA HRANE -->
@@ -478,21 +474,12 @@
                                                     <Image
                                                         Margin="2"
                                                         Source="{Binding SlikaSource, TargetNullValue={x:Null}}"
-                                                        Stretch="Uniform"
+                                                        Stretch="UniformToFill"
                                                         HorizontalAlignment="Center"
                                                         VerticalAlignment="Center"/>
                                                 </Border>
                                                 <!-- CIJENA HRANE DESNO OD SLIKE -->
-                                                <TextBlock
-                                                    Grid.Row="0"
-                                                    Grid.Column="1"
-                                                    Text="{Binding Cijena, StringFormat={}{0:N2}}"
-                                                    FontSize="11"
-                                                    FontWeight="Normal"
-                                                    TextAlignment="Center"
-                                                    HorizontalAlignment="Center"
-                                                    VerticalAlignment="Center"
-                                                    Foreground="{DynamicResource ThemeMutedForegroundBrush}"/>
+                                               
                                                 <!-- NAZIV HRANE -->
                                                 <TextBlock
                                                     Grid.Row="1"

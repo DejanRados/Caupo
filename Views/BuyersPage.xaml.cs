@@ -18,6 +18,7 @@ namespace Caupo.Views
     {
         private readonly BuyersViewModel _viewModel;
         private bool _initialized;
+        private bool _receiptSelectionRefreshPending;
 
         private static bool IsSerbia => Settings.Default.Country == "Srbija";
         private static bool IsCroatia => Settings.Default.Country == "Hrvatska";
@@ -40,6 +41,7 @@ namespace Caupo.Views
 
             _viewModel.OpenBuyerPopupRequested += OpenBuyerPopup;
             _viewModel.ConfirmDeleteRequested += ShowDeletePopup;
+            _viewModel.ReceiptsView.CollectionChanged += (_, _) => QueueReceiptSelectionRefresh();
         }
 
         // ============================================================
@@ -79,7 +81,6 @@ namespace Caupo.Views
 
             BuyerSearchBar.SearchText = string.Empty;
             _viewModel.SearchText = string.Empty;
-
             _viewModel.SelectedBuyer = buyer;
 
             if (ListaKupaca.Items.Contains(buyer))
@@ -110,6 +111,158 @@ namespace Caupo.Views
                 _viewModel.SelectedReceipt = receipt;
                 ListaRacuna.ScrollIntoView(receipt);
             }
+        }
+
+        // ============================================================
+        // ODABIR FAKTURE
+        // ============================================================
+
+        private void ListaFaktura_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (BtnPrintFaktura != null && sender is DataGrid grid)
+                BtnPrintFaktura.IsEnabled = grid.SelectedValue is int;
+        }
+
+        // ============================================================
+        // OZNAČAVANJE RAČUNA ZA FAKTURISANJE
+        // ============================================================
+
+        private void ReceiptCheckBox_Loaded(object sender, RoutedEventArgs e)
+        {
+            if (sender is CheckBox checkBox)
+                RefreshReceiptCheckBox(checkBox);
+        }
+
+        private void ReceiptCheckBox_DataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
+        {
+            if (sender is CheckBox checkBox)
+                RefreshReceiptCheckBox(checkBox);
+        }
+
+        private void RefreshReceiptCheckBox(CheckBox checkBox)
+        {
+            if (DataContext is not BuyersViewModel viewModel ||
+                checkBox.DataContext is not TblRacuni receipt)
+            {
+                checkBox.IsChecked = false;
+                checkBox.IsEnabled = false;
+                return;
+            }
+
+            checkBox.IsEnabled = BuyersViewModel.CanInvoiceReceipt(receipt);
+            checkBox.IsChecked = checkBox.IsEnabled && viewModel.IsReceiptChecked(receipt);
+        }
+
+        private void ReceiptCheckBox_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not CheckBox checkBox ||
+                checkBox.DataContext is not TblRacuni receipt)
+                return;
+
+            _viewModel.SetReceiptChecked(receipt, checkBox.IsChecked == true);
+
+            RefreshSelectAllReceiptsCheckBox();
+
+            e.Handled = true;
+        }
+
+        // ============================================================
+        // OZNAČAVANJE SVIH PRIKAZANIH RAČUNA
+        // ============================================================
+
+        private void SelectAllReceiptsCheckBox_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not CheckBox checkBox)
+                return;
+
+            bool isChecked = checkBox.IsChecked == true;
+
+            foreach (var receipt in _viewModel.ReceiptsView.OfType<TblRacuni>())
+            {
+                if (BuyersViewModel.CanInvoiceReceipt(receipt))
+                    _viewModel.SetReceiptChecked(receipt, isChecked);
+            }
+
+            RefreshVisibleReceiptCheckBoxes();
+            RefreshSelectAllReceiptsCheckBox();
+
+            e.Handled = true;
+        }
+
+        private void RefreshSelectAllReceiptsCheckBox()
+        {
+            if (SelectAllReceiptsCheckBox == null)
+                return;
+
+            var receipts = _viewModel.ReceiptsView.OfType<TblRacuni>()
+                .Where(BuyersViewModel.CanInvoiceReceipt)
+                .ToList();
+
+            SelectAllReceiptsCheckBox.IsEnabled = receipts.Count > 0;
+            SelectAllReceiptsCheckBox.IsChecked =
+                receipts.Count > 0 && receipts.All(_viewModel.IsReceiptChecked);
+        }
+
+        private void RefreshVisibleReceiptCheckBoxes()
+        {
+            foreach (var receipt in ListaRacuna.Items.OfType<TblRacuni>())
+            {
+                if (ListaRacuna.ItemContainerGenerator.ContainerFromItem(receipt) is not DataGridRow row)
+                    continue;
+
+                var cellContent = ListaRacuna.Columns[^1].GetCellContent(row);
+
+                if (cellContent == null)
+                    continue;
+
+                var checkBox = FindVisualChild<CheckBox>(cellContent);
+
+                if (checkBox != null)
+                    RefreshReceiptCheckBox(checkBox);
+            }
+        }
+
+        private void QueueReceiptSelectionRefresh()
+        {
+            if (_receiptSelectionRefreshPending)
+                return;
+
+            _receiptSelectionRefreshPending = true;
+
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                _receiptSelectionRefreshPending = false;
+
+                RefreshVisibleReceiptCheckBoxes();
+                RefreshSelectAllReceiptsCheckBox();
+            }));
+        }
+
+        private static T? FindVisualChild<T>(DependencyObject parent) where T : DependencyObject
+        {
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+            {
+                var child = VisualTreeHelper.GetChild(parent, i);
+
+                if (child is T result)
+                    return result;
+
+                var nested = FindVisualChild<T>(child);
+
+                if (nested != null)
+                    return nested;
+            }
+
+            return null;
+        }
+
+        // ============================================================
+        // PERIOD RAČUNA
+        // ============================================================
+
+        private void ClearReceiptPeriod_Click(object sender, RoutedEventArgs e)
+        {
+            _viewModel.ClearReceiptPeriod();
         }
 
         // ============================================================
@@ -197,7 +350,6 @@ namespace Caupo.Views
             try
             {
                 SaveExcelFile(dialog.FileName);
-
                 ShowMessage("IZVOZ U EXCEL", "Izvoz kupaca je uspješno završen.");
             }
             catch (Exception ex)
@@ -214,12 +366,8 @@ namespace Caupo.Views
 
             string[] headers =
             {
-                "ID",
-                "Kupac",
-                "Adresa",
-                "Mjesto",
-                TaxIdLabel,
-                IsSerbia ? "JBKJS" : PdvLabel
+                "ID", "Kupac", "Adresa", "Mjesto",
+                TaxIdLabel, IsSerbia ? "JBKJS" : PdvLabel
             };
 
             for (int column = 0; column < headers.Length; column++)
@@ -237,10 +385,7 @@ namespace Caupo.Views
                 sheet.Cell(row, 3).Value = buyer.Adresa ?? string.Empty;
                 sheet.Cell(row, 4).Value = buyer.Mjesto ?? string.Empty;
                 sheet.Cell(row, 5).Value = buyer.JIB ?? string.Empty;
-
-                sheet.Cell(row, 6).Value = IsSerbia
-                    ? buyer.JBKJS ?? string.Empty
-                    : buyer.PDV ?? string.Empty;
+                sheet.Cell(row, 6).Value = IsSerbia ? buyer.JBKJS ?? string.Empty : buyer.PDV ?? string.Empty;
 
                 row++;
             }
@@ -320,7 +465,6 @@ namespace Caupo.Views
                     jib.Length == 0 && pdv.Length == 0 && jbkjs.Length == 0)
                     continue;
 
-                // Sistemski kupac već postoji u Caupu.
                 if (BuyerPopupViewModel.IsCitizen(name))
                     continue;
 
@@ -337,10 +481,7 @@ namespace Caupo.Views
                 string? error = BuyerPopupViewModel.Validate(buyer);
 
                 if (error != null)
-                {
-                    throw new InvalidOperationException(
-                        $"Excel red {row.RowNumber()} - {name}\n\n{error}");
-                }
+                    throw new InvalidOperationException($"Excel red {row.RowNumber()} - {name}\n\n{error}");
 
                 string fiscalId = BuyersViewModel.GetBuyerFiscalId(buyer);
 
@@ -382,32 +523,45 @@ namespace Caupo.Views
         }
 
         // ============================================================
-        // ŠTAMPANJE FAKTURE
+        // FAKTURISANJE
         // ============================================================
 
-        private void BtnFaktura_Click(object sender, RoutedEventArgs e)
+        private async void BtnFaktura_Click(object sender, RoutedEventArgs e)
         {
-            var receipt = _viewModel.SelectedReceipt;
-            var buyer = _viewModel.SelectedBuyer;
-            var firma = _viewModel.Firma;
+            BtnFaktura.IsEnabled = false;
 
-            if (receipt == null || buyer == null || firma == null)
+            try
+            {
+                await _viewModel.FakturisiAsync(LoadLogoImage());
+            }
+            finally
+            {
+                BtnFaktura.IsEnabled = true;
+
+                RefreshVisibleReceiptCheckBoxes();
+                RefreshSelectAllReceiptsCheckBox();
+            }
+        }
+
+        // ============================================================
+        // PONOVNI ISPIS FAKTURE
+        // ============================================================
+
+        private async void BtnPrintFaktura_Click(object sender, RoutedEventArgs e)
+        {
+            if (ListaFaktura.SelectedValue is not int idFakture)
                 return;
 
-            _viewModel.PrintFaktura(
-                _viewModel.ReceiptItems,
-                firma.NazivFirme ?? string.Empty,
-                firma.Adresa ?? string.Empty,
-                firma.Grad ?? string.Empty,
-                firma.JIB ?? string.Empty,
-                firma.PDV ?? string.Empty,
-                firma.ZiroRacun ?? string.Empty,
-                buyer,
-                receipt.BrojRacuna.ToString(),
-                receipt.BrojFiskalnogRacuna ?? string.Empty,
-                DateTime.Now,
-                receipt.NacinPlacanjaName ?? string.Empty,
-                LoadLogoImage());
+            BtnPrintFaktura.IsEnabled = false;
+
+            try
+            {
+                await _viewModel.PrintFakturaAsync(idFakture, LoadLogoImage());
+            }
+            finally
+            {
+                BtnPrintFaktura.IsEnabled = ListaFaktura.SelectedValue is int;
+            }
         }
 
         // ============================================================
@@ -423,7 +577,6 @@ namespace Caupo.Views
 
             popup.MessageTitle.Text = title;
             popup.MessageText.Text = message;
-
             popup.ShowDialog();
         }
 

@@ -309,14 +309,14 @@
             <!-- ========================================================= -->
 
             <Style x:Key="ArticleButtonStyle" TargetType="Button">
-                <Setter Property="Width" Value="158"/>
-                <Setter Property="Height" Value="82"/>
+                <Setter Property="Width" Value="162"/>
+                <Setter Property="Height" Value="95"/>
                 <Setter Property="Margin" Value="3"/>
                 <Setter Property="Padding" Value="0"/>
                 <Setter Property="Foreground" Value="{DynamicResource GlobalFontColor}"/>
                 <Setter Property="Background" Value="{DynamicResource ThemeArticleBrush}"/>
                 <Setter Property="BorderBrush" Value="{DynamicResource ThemeOutlineBrush}"/>
-                <Setter Property="BorderThickness" Value="0.5"/>
+                <Setter Property="BorderThickness" Value="1"/>
                 <Setter Property="SnapsToDevicePixels" Value="True"/>
                 <Setter Property="UseLayoutRounding" Value="True"/>
                 <Setter Property="FontWeight" Value="Normal"/>

@@ -545,57 +545,17 @@ namespace Caupo.Data
             }
         }
 
-        [Table ("tblFakturaStavka")]
-        public class TblFakturaStavka
-        {
-            [Key]
-            [DatabaseGenerated (DatabaseGeneratedOption.Identity)]
-            public int IdStavke { get; set; }
-            [NotNull]
-            public string? Artikl { get; set; }
-            [NotNull]
-            public decimal Kolicina { get; set; }
-            [NotNull]
-            public decimal Cijena { get; set; }
-            public int JedinicaMjere { get; set; }
 
-            [NotMapped]
-            [JsonIgnore]
-            public string? JedinicaMjereName
-            {
-                get
-                {
-                    return JedinicaMjere switch
-                    {
-                        1 => "kom",
-                        2 => "kg",
-                        3 => "m",
-                        4 => "m2",
-                        5 => "m3",
-                        6 => "lit",
-                        7 => "tona",
-                        8 => "g",
-                        9 => "por",
-                        10 => "pak",
-                        _ => ""
-                    };
-                }
-            }
-            public int IdFakture { get; set; }
-        }
-        [Table ("tblFaktura")]
+
+        [Table("tblFaktura")]
         public class TblFaktura
         {
             [Key]
-            [DatabaseGenerated (DatabaseGeneratedOption.Identity)]
+            [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
             public int IdFakture { get; set; }
-            [NotNull]
             public DateTime Datum { get; set; }
             public string? Kupac { get; set; }
-            public int NacinPlacanja { get; set; }
             public int Radnik { get; set; }
-            public string? Racuni { get; set; }
-            public string? Printed { get; set; }
         }
 
         [Table("tblFirma")]
@@ -1267,7 +1227,7 @@ namespace Caupo.Data
 
             public string? BrojRefundRacuna { get; set; }
             public DateTime? DatumRefundRacuna { get; set; }
-            public string? Fakturisan { get; set; } = "NE";
+            public int? IdFakture { get; set; }
 
             public string? Jir { get; set; }
             public string? Zki { get; set; }

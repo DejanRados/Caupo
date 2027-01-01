@@ -1944,12 +1944,17 @@ namespace Caupo.ViewModels
 
             foreach (JsonElement item in artikliJson.EnumerateArray())
             {
+                // Preskoči artikle koji nisu namijenjeni odabranoj regiji.
+                if (!item.GetProperty("Nazivi").TryGetProperty(regija, out JsonElement regionalniNaziv))
+                    continue;
+
                 string sifra = item.GetProperty("Sifra").GetString()
                     ?? throw new Exception("Artikl nema šifru.");
 
-                string naziv = item.GetProperty("Nazivi").GetProperty(regija).GetString()
+                string naziv = regionalniNaziv.GetString()
                     ?? throw new Exception($"Artikl {sifra} nema naziv.");
 
+                decimal cijena = item.GetProperty("CijenePoRegiji").GetProperty(regija).GetDecimal();
                 decimal normativ = item.GetProperty("Normativ").GetDecimal();
 
                 string nazivNormativa = normativ == 1m
@@ -1981,7 +1986,7 @@ namespace Caupo.ViewModels
                     Sifra = sifra,
                     Artikl = naziv,
                     ArtiklNormativ = nazivNormativa,
-                    Cijena = item.GetProperty("Cijena").GetDecimal(),
+                    Cijena = cijena,
                     JedinicaMjere = item.GetProperty("JedinicaMjere").GetInt32(),
                     Normativ = normativ,
                     PoreskaStopa = stopa.IdStope,
